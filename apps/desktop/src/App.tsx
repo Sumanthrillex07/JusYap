@@ -177,6 +177,7 @@ export function App() {
   const [historyEntries, setHistoryEntries] = useState<HistoryEntry[]>([]);
   const [historySearch, setHistorySearch] = useState("");
   const [releaseChannel, setReleaseChannel] = useState<"stable" | "beta">("stable");
+  const [lastTranscript, setLastTranscript] = useState<string | null>(null);
   const [activeOpId, setActiveOpId] = useState<string | null>(null);
   const [shortcutMessage, setShortcutMessage] = useState<string | null>(null);
   const [engineStatus, setEngineStatus] = useState<SupervisorStatus | null>(null);
@@ -259,9 +260,12 @@ export function App() {
         } else if (ev.event === "recording.stopped") {
           setActiveOpId(null);
         } else if (ev.event === "transcription.completed") {
-          const text = String(ev.payload.transcript ?? "");
+          const text = String(ev.payload.transcript ?? "").trim();
           if (text) {
             setEngineError(null);
+            setLastTranscript(text);
+          } else {
+            setEngineError("No speech detected in that recording. Check your microphone input level.");
           }
         }
       },
@@ -483,7 +487,15 @@ export function App() {
       await desktopApi.setProviderApiKey(providerId, val);
       setSavedKeyFlags((prev) => ({ ...prev, [providerId]: true }));
       setApiKeyDraft((prev) => ({ ...prev, [providerId]: "" }));
-      setAiMessage(`Saved API key for '${providerId}' in OS secure storage.`);
+      if (providerId === "groq" || providerId === "groq_whisper") {
+        setTranscriptionProvider("groq_whisper");
+        setAiMessage("Saved Groq API key in OS secure storage and switched transcription to Groq Whisper.");
+      } else if (providerId === "openai" || providerId === "openai_whisper") {
+        setTranscriptionProvider("openai_whisper");
+        setAiMessage("Saved OpenAI API key in OS secure storage and switched transcription to OpenAI Whisper.");
+      } else {
+        setAiMessage(`Saved API key for '${providerId}' in OS secure storage.`);
+      }
     } catch (err) {
       setAiMessage(err instanceof Error ? err.message : String(err));
     }
@@ -875,6 +887,12 @@ export function App() {
                   >
                     {engineError}
                   </p>
+                ) : null}
+                {lastTranscript ? (
+                  <div className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-status-success)]/35 bg-[var(--jy-status-success)]/10 px-3 py-2 text-xs space-y-1">
+                    <p className="font-medium text-[var(--jy-status-success)]">Last transcript</p>
+                    <p className="text-[var(--jy-text-primary)]">{lastTranscript}</p>
+                  </div>
                 ) : null}
               </section>
 

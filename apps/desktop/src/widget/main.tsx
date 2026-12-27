@@ -63,6 +63,16 @@ function WidgetApp() {
         } else if (ev.event === "transcription.progress") {
           setProgress(Number(ev.payload.percent ?? 0));
           setState("processing");
+        } else if (ev.event === "transcription.completed") {
+          const text = String(ev.payload.transcript ?? "").trim();
+          if (!text) {
+            setErrorMessage("No speech detected");
+            setState("error");
+            setTimeout(() => {
+              setState("hidden");
+              void desktopApi.hideWidget();
+            }, 1500);
+          }
         } else if (ev.event === "enhancement.started") {
           setState("enhancing");
         } else if (ev.event === "insertion.request") {

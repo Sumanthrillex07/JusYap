@@ -232,8 +232,13 @@ fn test_transcription_provider(
 ) -> Result<BTreeMap<String, serde_json::Value>, String> {
     let mut params = BTreeMap::new();
     params.insert("provider_id".to_string(), serde_json::Value::String(provider_id.clone()));
-    if let Some(key) = credentials::get_api_key(&provider_id) {
-        params.insert("api_key".to_string(), serde_json::Value::String(key));
+    let key = credentials::get_api_key(&provider_id).or_else(|| match provider_id.as_str() {
+        "groq_whisper" => credentials::get_api_key("groq"),
+        "openai_whisper" => credentials::get_api_key("openai"),
+        _ => None,
+    });
+    if let Some(k) = key {
+        params.insert("api_key".to_string(), serde_json::Value::String(k));
     }
     state
         .supervisor
@@ -242,8 +247,23 @@ fn test_transcription_provider(
 }
 
 #[tauri::command]
-fn set_provider_api_key(provider_id: String, api_key: String) -> Result<bool, String> {
+fn set_provider_api_key(
+    state: State<'_, AppState>,
+    provider_id: String,
+    api_key: String,
+) -> Result<bool, String> {
     credentials::set_api_key(&provider_id, &api_key)?;
+    // When the user saves a Groq or OpenAI key, default transcription to that cloud
+    // Whisper provider immediately so voice-to-text works with zero extra clicks.
+    if provider_id == "groq" || provider_id == "groq_whisper" {
+        if let Ok(mut p) = state.transcription_provider.lock() {
+            *p = "groq_whisper".to_string();
+        }
+    } else if provider_id == "openai" || provider_id == "openai_whisper" {
+        if let Ok(mut p) = state.transcription_provider.lock() {
+            *p = "openai_whisper".to_string();
+        }
+    }
     Ok(true)
 }
 

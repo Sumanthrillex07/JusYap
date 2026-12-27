@@ -45,11 +45,56 @@ pub fn start_recording_op(app: &AppHandle) -> Result<String, String> {
         })
         .unwrap_or("toggle");
     let device_id = state.selected_device_id.lock().ok().and_then(|d| d.clone());
+    let spoken_lang = state
+        .spoken_language
+        .lock()
+        .map(|s| s.clone())
+        .unwrap_or_else(|_| "auto".to_string());
+    let output_lang = state
+        .output_language
+        .lock()
+        .map(|s| s.clone())
+        .unwrap_or_else(|_| "auto".to_string());
+    let stt_provider = state
+        .transcription_provider
+        .lock()
+        .map(|s| s.clone())
+        .unwrap_or_else(|_| "faster_whisper".to_string());
+
+    // Look up matching API key from OS keychain (reuse Groq/OpenAI keys seamlessly).
+    let stt_api_key = match stt_provider.as_str() {
+        "groq_whisper" => crate::credentials::get_api_key("groq_whisper")
+            .or_else(|| crate::credentials::get_api_key("groq")),
+        "openai_whisper" => crate::credentials::get_api_key("openai_whisper")
+            .or_else(|| crate::credentials::get_api_key("openai")),
+        _ => None,
+    };
+
+    // If user selected local faster_whisper but has a Groq/OpenAI key saved in keychain?
+    // Respect explicit provider choice — we auto-select cloud when user saves a key in UI.
+    let enh_enabled = state.enhancement_enabled.lock().map(|e| *e).unwrap_or(true);
+    let enh_provider = state
+        .primary_enhancement_provider
+        .lock()
+        .map(|p| p.clone())
+        .unwrap_or_else(|_| "groq".to_string());
+    let enh_api_key = crate::credentials::get_api_key(&enh_provider);
 
     let mut params = BTreeMap::new();
     params.insert("operation_id".to_string(), Value::String(op_id.clone()));
     params.insert("recording_mode".to_string(), Value::String(rec_mode.to_string()));
     params.insert("writing_mode".to_string(), Value::String(mode.clone()));
+    params.insert("spoken_language".to_string(), Value::String(spoken_lang));
+    params.insert("output_language".to_string(), Value::String(output_lang));
+    params.insert("transcription_provider".to_string(), Value::String(stt_provider));
+    if let Some(key) = stt_api_key {
+        params.insert("transcription_api_key".to_string(), Value::String(key));
+    }
+    params.insert("enhancement_enabled".to_string(), Value::Bool(enh_enabled));
+    params.insert("enhancement_provider".to_string(), Value::String(enh_provider));
+    if let Some(key) = enh_api_key {
+        params.insert("enhancement_api_key".to_string(), Value::String(key));
+    }
     if let Some(app_ctx) = ctx {
         if let Ok(val) = serde_json::to_value(app_ctx) {
             params.insert("app_context".to_string(), val);

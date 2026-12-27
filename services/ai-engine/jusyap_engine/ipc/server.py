@@ -645,6 +645,13 @@ class EngineServer:
         spoken_lang = req.params.get("spoken_language")
         output_lang = req.params.get("output_language")
         writing_mode = req.params.get("writing_mode", "smart")
+        stt_provider = req.params.get("transcription_provider", "faster_whisper")
+        stt_api_key = req.params.get("transcription_api_key")
+        enh_enabled = bool(req.params.get("enhancement_enabled", False))
+        enh_provider = req.params.get("enhancement_provider", "groq")
+        enh_api_key = req.params.get("enhancement_api_key")
+        app_context = req.params.get("app_context")
+        app_name = app_context.get("app_name") if isinstance(app_context, dict) else None
 
         try:
             self._recorder.start(
@@ -668,6 +675,12 @@ class EngineServer:
                 "spoken_language": spoken_lang if isinstance(spoken_lang, str) else "auto",
                 "output_language": output_lang if isinstance(output_lang, str) else "auto",
                 "writing_mode": writing_mode if isinstance(writing_mode, str) else "smart",
+                "transcription_provider": stt_provider if isinstance(stt_provider, str) else "faster_whisper",
+                "transcription_api_key": stt_api_key if isinstance(stt_api_key, str) else None,
+                "enhancement_enabled": enh_enabled,
+                "enhancement_provider": enh_provider if isinstance(enh_provider, str) else "groq",
+                "enhancement_api_key": enh_api_key if isinstance(enh_api_key, str) else None,
+                "app_name": app_name if isinstance(app_name, str) else None,
             }
 
         self.emit_event(
@@ -737,13 +750,21 @@ class EngineServer:
         try:
             if self._is_cancelled(op_id):
                 return
-            if not self._stt.is_available():
+
+            provider_id = str(meta.get("transcription_provider", "faster_whisper"))
+            api_key = meta.get("transcription_api_key")
+            api_key_str = api_key if isinstance(api_key, str) and api_key.strip() else None
+
+            if not pcm16:
                 self.emit_event(
-                    EventName.ENGINE_ERROR,
+                    EventName.TRANSCRIPTION_COMPLETED,
                     {
-                        "code": ErrorCode.PROVIDER_UNAVAILABLE.value,
-                        "message": "Local transcription engine 'faster-whisper' is not installed.",
-                        "recoverable": False,
+                        "operation_id": op_id,
+                        "transcript": "",
+                        "detected_language": None,
+                        "provider_id": provider_id,
+                        "model_id": "",
+                        "duration_ms": 0,
                     },
                     operation_id=op_id,
                 )
@@ -757,24 +778,63 @@ class EngineServer:
                 output_language=str(meta.get("output_language", "auto")),
             )
 
-            def _progress(chunk_idx: int, total: int, percent: float) -> None:
-                self.emit_event(
-                    EventName.TRANSCRIPTION_PROGRESS,
-                    {
-                        "operation_id": op_id,
-                        "chunk_index": chunk_idx,
-                        "total_chunks": total,
-                        "percent": percent,
-                        "is_live": False,
-                    },
-                    operation_id=op_id,
-                )
-
-            result = self._stt.transcribe(
-                req,
-                is_cancelled=lambda: self._is_cancelled(op_id),
-                on_progress=_progress,
+            self.emit_event(
+                EventName.TRANSCRIPTION_PROGRESS,
+                {
+                    "operation_id": op_id,
+                    "chunk_index": 0,
+                    "total_chunks": 1,
+                    "percent": 15.0,
+                    "is_live": False,
+                },
+                operation_id=op_id,
             )
+
+            if provider_id == "groq_whisper":
+                if not api_key_str:
+                    raise PermissionError(
+                        "Groq API key is missing. Add it in Settings → AI Models."
+                    )
+                logger.info("Transcribing %d bytes via Groq Whisper", len(pcm16))
+                result = make_groq_whisper_provider(api_key=api_key_str).transcribe(req)
+            elif provider_id == "openai_whisper":
+                if not api_key_str:
+                    raise PermissionError(
+                        "OpenAI API key is missing. Add it in Settings → AI Models."
+                    )
+                logger.info("Transcribing %d bytes via OpenAI Whisper", len(pcm16))
+                result = make_openai_whisper_provider(api_key=api_key_str).transcribe(req)
+            else:
+                if not self._stt.is_available():
+                    self.emit_event(
+                        EventName.ENGINE_ERROR,
+                        {
+                            "code": ErrorCode.PROVIDER_UNAVAILABLE.value,
+                            "message": "Local transcription engine 'faster-whisper' is not installed.",
+                            "recoverable": False,
+                        },
+                        operation_id=op_id,
+                    )
+                    return
+
+                def _progress(chunk_idx: int, total: int, percent: float) -> None:
+                    self.emit_event(
+                        EventName.TRANSCRIPTION_PROGRESS,
+                        {
+                            "operation_id": op_id,
+                            "chunk_index": chunk_idx,
+                            "total_chunks": total,
+                            "percent": percent,
+                            "is_live": False,
+                        },
+                        operation_id=op_id,
+                    )
+
+                result = self._stt.transcribe(
+                    req,
+                    is_cancelled=lambda: self._is_cancelled(op_id),
+                    on_progress=_progress,
+                )
 
             if self._is_cancelled(op_id):
                 return
@@ -792,18 +852,69 @@ class EngineServer:
                 operation_id=op_id,
             )
 
-            if result.transcript:
-                self.emit_event(
-                    EventName.INSERTION_REQUEST,
-                    {
-                        "operation_id": op_id,
-                        "text": result.transcript,
-                        "original_text": result.transcript,
-                        "writing_mode": str(meta.get("writing_mode", "smart")),
-                        "preserve_original": True,
-                    },
-                    operation_id=op_id,
-                )
+            final_text = result.transcript.strip()
+            if not final_text:
+                return
+
+            writing_mode_str = str(meta.get("writing_mode", "smart"))
+            enh_enabled = bool(meta.get("enhancement_enabled", False))
+            enh_provider = str(meta.get("enhancement_provider", "groq"))
+            enh_key = meta.get("enhancement_api_key")
+            enh_key_str = enh_key if isinstance(enh_key, str) and enh_key.strip() else None
+
+            if enh_enabled and (enh_provider == "ollama" or enh_key_str):
+                try:
+                    wm = WritingMode(writing_mode_str)
+                    self.emit_event(
+                        EventName.ENHANCEMENT_STARTED,
+                        {
+                            "operation_id": op_id,
+                            "provider_id": enh_provider,
+                            "model_id": "recommended",
+                            "writing_mode": wm.value,
+                        },
+                        operation_id=op_id,
+                    )
+                    enh_res = enhance_with_explicit_fallback(
+                        EnhancementRequest(
+                            operation_id=op_id,
+                            transcript=final_text,
+                            writing_mode=wm,
+                            output_language=str(meta.get("output_language", "auto")),
+                            app_name=meta.get("app_name") if isinstance(meta.get("app_name"), str) else None,
+                        ),
+                        primary_provider=enh_provider,
+                        primary_api_key=enh_key_str,
+                    )
+                    final_text = enh_res.enhanced_text
+                    self.emit_event(
+                        EventName.ENHANCEMENT_COMPLETED,
+                        {
+                            "operation_id": op_id,
+                            "original_text": result.transcript,
+                            "enhanced_text": final_text,
+                            "provider_id": enh_res.provider_id,
+                            "model_id": enh_res.model_id,
+                            "writing_mode": wm.value,
+                            "used_fallback": enh_res.used_fallback,
+                        },
+                        operation_id=op_id,
+                    )
+                except Exception as enh_exc:
+                    # Preserve original transcript on enhancement failure — never lose user speech.
+                    logger.warning("Enhancement failed for '%s', using raw transcript: %s", op_id, enh_exc)
+
+            self.emit_event(
+                EventName.INSERTION_REQUEST,
+                {
+                    "operation_id": op_id,
+                    "text": final_text,
+                    "original_text": result.transcript,
+                    "writing_mode": writing_mode_str,
+                    "preserve_original": True,
+                },
+                operation_id=op_id,
+            )
         except TranscriptionCancelledError:
             logger.info("Transcription cancelled for operation '%s'", op_id)
         except Exception as exc:

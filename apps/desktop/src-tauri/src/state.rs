@@ -86,7 +86,19 @@ impl AppState {
             selected_device_id: Mutex::new(None),
             spoken_language: Mutex::new("auto".to_string()),
             output_language: Mutex::new("auto".to_string()),
-            transcription_provider: Mutex::new("faster_whisper".to_string()),
+            transcription_provider: Mutex::new(
+                if crate::credentials::has_api_key("groq_whisper")
+                    || crate::credentials::has_api_key("groq")
+                {
+                    "groq_whisper".to_string()
+                } else if crate::credentials::has_api_key("openai_whisper")
+                    || crate::credentials::has_api_key("openai")
+                {
+                    "openai_whisper".to_string()
+                } else {
+                    "faster_whisper".to_string()
+                },
+            ),
             enhancement_enabled: Mutex::new(true),
             primary_enhancement_provider: Mutex::new("groq".to_string()),
             fallback_enhancement_provider: Mutex::new(None),
