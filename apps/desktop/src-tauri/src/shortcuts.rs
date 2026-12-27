@@ -1,0 +1,176 @@
+//! Global keyboard shortcut registration supporting toggle-to-speak and hold-to-speak.
+
+use crate::state::{AppState, RecordingMode, ShortcutConfig};
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::str::FromStr;
+use std::time::Duration;
+use tauri::{AppHandle, Emitter, Manager};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+
+pub fn start_recording_op(app: &AppHandle) -> Result<String, String> {
+    let state = app.state::<AppState>();
+    {
+        let active = state
+            .active_operation_id
+            .lock()
+            .map_err(|_| "state lock poisoned".to_string())?;
+        if let Some(existing) = active.as_ref() {
+            return Err(format!("Recording already active ({existing})."));
+        }
+    }
+
+    let op_id = state.next_operation_id();
+    let mode = state
+        .default_writing_mode
+        .lock()
+        .map(|m| m.clone())
+        .unwrap_or_else(|_| "smart".to_string());
+    let rec_mode = state
+        .shortcut
+        .lock()
+        .map(|c| match c.recording_mode {
+            RecordingMode::Toggle => "toggle",
+            RecordingMode::Hold => "hold",
+        })
+        .unwrap_or("toggle");
+    let device_id = state.selected_device_id.lock().ok().and_then(|d| d.clone());
+
+    let mut params = BTreeMap::new();
+    params.insert("operation_id".to_string(), Value::String(op_id.clone()));
+    params.insert("recording_mode".to_string(), Value::String(rec_mode.to_string()));
+    params.insert("writing_mode".to_string(), Value::String(mode));
+    if let Some(dev) = device_id {
+        params.insert("device_id".to_string(), Value::String(dev));
+    }
+
+    state
+        .supervisor
+        .request("recording.start", params, Duration::from_secs(5))
+        .map_err(|e| e.to_string())?;
+
+    if let Ok(mut active) = state.active_operation_id.lock() {
+        *active = Some(op_id.clone());
+    }
+    let _ = app.emit("recording://state", serde_json::json!({ "recording": true, "operation_id": op_id }));
+    Ok(op_id)
+}
+
+pub fn stop_recording_op(app: &AppHandle) -> Result<String, String> {
+    let state = app.state::<AppState>();
+    let op_id = {
+        let mut active = state
+            .active_operation_id
+            .lock()
+            .map_err(|_| "state lock poisoned".to_string())?;
+        active.take().ok_or_else(|| "No active recording.".to_string())?
+    };
+
+    let mut params = BTreeMap::new();
+    params.insert("operation_id".to_string(), Value::String(op_id.clone()));
+    state
+        .supervisor
+        .request("recording.stop", params, Duration::from_secs(5))
+        .map_err(|e| e.to_string())?;
+
+    let _ = app.emit("recording://state", serde_json::json!({ "recording": false, "operation_id": op_id }));
+    Ok(op_id)
+}
+
+fn handle_shortcut_event(app: &AppHandle, event_state: ShortcutState) {
+    let recording_mode = app
+        .state::<AppState>()
+        .shortcut
+        .lock()
+        .map(|c| c.recording_mode)
+        .unwrap_or(RecordingMode::Toggle);
+
+    let app_clone = app.clone();
+    std::thread::spawn(move || match recording_mode {
+        RecordingMode::Toggle => {
+            if event_state == ShortcutState::Pressed {
+                let is_active = app_clone
+                    .state::<AppState>()
+                    .active_operation_id
+                    .lock()
+                    .map(|v| v.is_some())
+                    .unwrap_or(false);
+                let result = if is_active {
+                    stop_recording_op(&app_clone)
+                } else {
+                    start_recording_op(&app_clone)
+                };
+                if let Err(err) = result {
+                    let _ = app_clone.emit("recording://error", err);
+                }
+            }
+        }
+        RecordingMode::Hold => {
+            let result = match event_state {
+                ShortcutState::Pressed => start_recording_op(&app_clone),
+                ShortcutState::Released => stop_recording_op(&app_clone),
+            };
+            if let Err(err) = result {
+                let _ = app_clone.emit("recording://error", err);
+            }
+        }
+    });
+}
+
+pub fn init_global_shortcuts(app: &AppHandle) -> tauri::Result<()> {
+    let default_accel = app
+        .state::<AppState>()
+        .shortcut
+        .lock()
+        .map(|c| c.accelerator.clone())
+        .unwrap_or_else(|_| crate::state::DEFAULT_SHORTCUT.to_string());
+
+    app.plugin(
+        tauri_plugin_global_shortcut::Builder::new()
+            .with_handler(|app, _shortcut, event| {
+                handle_shortcut_event(app, event.state());
+            })
+            .build(),
+    )?;
+
+    if let Ok(parsed) = Shortcut::from_str(&default_accel) {
+        if let Err(err) = app.global_shortcut().register(parsed) {
+            eprintln!("[shortcuts] Could not register default shortcut '{default_accel}': {err}");
+        }
+    }
+    Ok(())
+}
+
+pub fn update_shortcut(app: &AppHandle, config: ShortcutConfig) -> Result<ShortcutConfig, String> {
+    let new_shortcut = Shortcut::from_str(&config.accelerator)
+        .map_err(|e| format!("Invalid shortcut '{}': {e}", config.accelerator))?;
+
+    let state = app.state::<AppState>();
+    let prev_accel = state
+        .shortcut
+        .lock()
+        .map(|c| c.accelerator.clone())
+        .unwrap_or_default();
+
+    let gs = app.global_shortcut();
+    if prev_accel != config.accelerator {
+        if gs.is_registered(new_shortcut) {
+            return Err(format!("Shortcut '{}' is already registered.", config.accelerator));
+        }
+        if let Ok(old) = Shortcut::from_str(&prev_accel) {
+            let _ = gs.unregister(old);
+        }
+        if let Err(err) = gs.register(new_shortcut) {
+            // Best-effort restore of previous shortcut on conflict/failure.
+            if let Ok(old) = Shortcut::from_str(&prev_accel) {
+                let _ = gs.register(old);
+            }
+            return Err(format!("Failed to register '{}': {err}", config.accelerator));
+        }
+    }
+
+    if let Ok(mut guard) = state.shortcut.lock() {
+        *guard = config.clone();
+    }
+    Ok(config)
+}

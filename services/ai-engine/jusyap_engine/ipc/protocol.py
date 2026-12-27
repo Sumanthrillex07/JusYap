@@ -43,6 +43,7 @@ class RequestMethod(StrEnum):
     ENGINE_INIT = "engine.init"
     ENGINE_HEALTH = "engine.health"
     ENGINE_SHUTDOWN = "engine.shutdown"
+    AUDIO_LIST_DEVICES = "audio.list_devices"
     RECORDING_START = "recording.start"
     RECORDING_STOP = "recording.stop"
     OPERATION_CANCEL = "operation.cancel"

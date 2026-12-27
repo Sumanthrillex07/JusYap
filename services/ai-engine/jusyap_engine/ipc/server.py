@@ -5,7 +5,8 @@ Guarantees:
 - Writes protocol responses and events exclusively to stdout.
 - Routes all diagnostic logging exclusively to stderr.
 - Rejects protocol version mismatches explicitly.
-- Handles graceful shutdown and explicit cancellation.
+- Handles real in-memory microphone capture, local faster-whisper transcription,
+  explicit cancellation (clearing buffers), and graceful shutdown.
 """
 
 from __future__ import annotations
@@ -15,11 +16,24 @@ import logging
 import sys
 import threading
 import time
+from dataclasses import asdict
+from pathlib import Path
 from typing import TextIO
 
 from pydantic import ValidationError
 
 from jusyap_engine import PROTOCOL_VERSION, __version__
+from jusyap_engine.audio.buffer import (
+    DEFAULT_HARD_LIMIT_SECONDS,
+    DEFAULT_SAMPLE_RATE_HZ,
+    DEFAULT_SOFT_LIMIT_SECONDS,
+    AudioLevels,
+)
+from jusyap_engine.audio.capture import (
+    AudioCaptureError,
+    SoundDeviceRecorder,
+    list_input_devices,
+)
 from jusyap_engine.ipc.protocol import (
     ErrorCode,
     EventEnvelope,
@@ -30,12 +44,17 @@ from jusyap_engine.ipc.protocol import (
     error_response,
     ok_response,
 )
+from jusyap_engine.transcription import TranscriptionRequest
+from jusyap_engine.transcription.faster_whisper_provider import (
+    FasterWhisperProvider,
+    TranscriptionCancelledError,
+)
 
 logger = logging.getLogger(__name__)
 
 
 class EngineServer:
-    """Minimal Phase 0 IPC server implementing lifecycle, health, cancel, and shutdown."""
+    """JusYap stdio IPC server supporting Phase 0–2 lifecycle, capture, and local STT."""
 
     def __init__(
         self,
@@ -45,12 +64,21 @@ class EngineServer:
         self._stdin = stdin if stdin is not None else sys.stdin
         self._stdout = stdout if stdout is not None else sys.stdout
         self._write_lock = threading.Lock()
+        self._state_lock = threading.Lock()
         self._started_at = time.monotonic()
         self._initialized = False
         self._shutting_down = False
         self._active_operation_id: str | None = None
+        self._active_meta: dict[str, object] = {}
         self._cancelled_operations: set[str] = set()
         self._client_info: dict[str, object] = {}
+        self._stt = FasterWhisperProvider()
+        self._recorder = SoundDeviceRecorder(
+            on_level=self._on_audio_level,
+            on_soft_limit=self._on_soft_limit,
+            on_hard_limit=self._on_hard_limit,
+            on_error=self._on_audio_error,
+        )
 
     def _emit(self, message: ResponseEnvelope | EventEnvelope) -> None:
         line = message.to_json_line()
@@ -68,6 +96,72 @@ class EngineServer:
 
     def _uptime_ms(self) -> int:
         return int((time.monotonic() - self._started_at) * 1000)
+
+    def _is_cancelled(self, op_id: str) -> bool:
+        with self._state_lock:
+            return op_id in self._cancelled_operations
+
+    def _on_audio_level(self, levels: AudioLevels) -> None:
+        with self._state_lock:
+            op_id = self._active_operation_id
+        if not op_id:
+            return
+        self.emit_event(
+            EventName.AUDIO_LEVEL,
+            {
+                "operation_id": op_id,
+                "rms": levels.rms,
+                "peak": levels.peak,
+                "elapsed_ms": levels.elapsed_ms,
+                "is_speech": levels.is_speech,
+            },
+            operation_id=op_id,
+        )
+
+    def _on_soft_limit(self, elapsed_ms: int) -> None:
+        with self._state_lock:
+            op_id = self._active_operation_id
+        if not op_id:
+            return
+        self.emit_event(
+            EventName.RECORDING_WARNING,
+            {
+                "operation_id": op_id,
+                "code": "SOFT_LIMIT_REACHED",
+                "message": "Soft recording limit reached. Recording continues until stopped or hard limit.",
+                "elapsed_ms": elapsed_ms,
+            },
+            operation_id=op_id,
+        )
+
+    def _on_hard_limit(self) -> None:
+        with self._state_lock:
+            op_id = self._active_operation_id
+        if not op_id or not self._recorder.is_recording:
+            return
+        self.emit_event(
+            EventName.RECORDING_WARNING,
+            {
+                "operation_id": op_id,
+                "code": "RECORDING_LIMIT_REACHED",
+                "message": "Hard recording limit reached. Stopping and processing captured audio.",
+            },
+            operation_id=op_id,
+        )
+        self._stop_and_transcribe(op_id)
+
+    def _on_audio_error(self, message: str) -> None:
+        with self._state_lock:
+            op_id = self._active_operation_id
+        self.emit_event(
+            EventName.ENGINE_ERROR,
+            {
+                "code": ErrorCode.AUDIO_DEVICE_ERROR.value,
+                "message": message,
+                "recoverable": True,
+            },
+            operation_id=op_id,
+        )
 
     def handle_line(self, raw_line: str) -> ResponseEnvelope | None:
         stripped = raw_line.strip()
@@ -147,11 +241,22 @@ class EngineServer:
                 recoverable=True,
             )
 
-        # Phase 0 deliberately refuses unimplemented media/AI methods instead of faking output.
+        if method == RequestMethod.AUDIO_LIST_DEVICES:
+            return self._handle_list_devices(req)
+        if method == RequestMethod.RECORDING_START:
+            return self._handle_recording_start(req)
+        if method == RequestMethod.RECORDING_STOP:
+            return self._handle_recording_stop(req)
+        if method == RequestMethod.MODEL_LOAD:
+            return self._handle_model_load(req)
+        if method == RequestMethod.MODEL_UNLOAD:
+            self._stt.unload()
+            return ok_response(req.id, {"unloaded": True})
+
         return error_response(
             req.id,
             ErrorCode.PROVIDER_UNAVAILABLE,
-            f"Method '{method.value}' is not yet implemented in Phase 0.",
+            f"Method '{method.value}' is not yet implemented in Phase 2.",
             recoverable=False,
         )
 
@@ -166,6 +271,10 @@ class EngineServer:
                 "engine.init requires non-empty string fields: client_version, platform, arch",
                 recoverable=True,
             )
+
+        models_dir = req.params.get("models_dir")
+        if isinstance(models_dir, str) and models_dir:
+            self._stt.models_dir = Path(models_dir)
 
         self._client_info = {
             "client_version": client_version,
@@ -193,11 +302,10 @@ class EngineServer:
         )
 
     def _handle_health(self, req: RequestEnvelope) -> ResponseEnvelope:
-        status = (
-            "shutting_down"
-            if self._shutting_down
-            else ("busy" if self._active_operation_id else "ready")
-        )
+        with self._state_lock:
+            active_op = self._active_operation_id
+            shutting_down = self._shutting_down
+        status = "shutting_down" if shutting_down else ("busy" if active_op else "ready")
         return ok_response(
             req.id,
             {
@@ -205,11 +313,267 @@ class EngineServer:
                 "engine_version": __version__,
                 "protocol_version": PROTOCOL_VERSION,
                 "uptime_ms": self._uptime_ms(),
-                "active_operation_id": self._active_operation_id,
-                "loaded_model_id": None,
-                "audio_backend": "none",
+                "active_operation_id": active_op,
+                "loaded_model_id": self._stt.loaded_model_id,
+                "audio_backend": "sounddevice",
             },
         )
+
+    def _handle_list_devices(self, req: RequestEnvelope) -> ResponseEnvelope:
+        try:
+            devices = [asdict(d) for d in list_input_devices()]
+        except AudioCaptureError as exc:
+            return error_response(
+                req.id,
+                ErrorCode.AUDIO_DEVICE_ERROR,
+                str(exc),
+                recoverable=True,
+            )
+        return ok_response(req.id, {"devices": devices})
+
+    def _handle_model_load(self, req: RequestEnvelope) -> ResponseEnvelope:
+        model_id = req.params.get("model_id", "base")
+        allow_download = bool(req.params.get("allow_download", False))
+        if not isinstance(model_id, str) or not model_id:
+            return error_response(
+                req.id,
+                ErrorCode.INVALID_PARAMS,
+                "model.load requires string 'model_id'",
+                recoverable=True,
+            )
+        if not self._stt.is_available():
+            return error_response(
+                req.id,
+                ErrorCode.PROVIDER_UNAVAILABLE,
+                "faster-whisper is not installed in the engine environment.",
+                recoverable=False,
+            )
+        try:
+            self._stt.load(model_id, local_files_only=not allow_download)
+        except Exception as exc:
+            code = (
+                ErrorCode.MODEL_NOT_INSTALLED
+                if not allow_download
+                else ErrorCode.MODEL_LOAD_FAILED
+            )
+            return error_response(req.id, code, f"Failed to load model '{model_id}': {exc}")
+
+        self.emit_event(
+            EventName.MODEL_LOADED,
+            {"provider_id": self._stt.provider_id, "model_id": model_id},
+        )
+        return ok_response(req.id, {"provider_id": self._stt.provider_id, "model_id": model_id})
+
+    def _handle_recording_start(self, req: RequestEnvelope) -> ResponseEnvelope:
+        op_id = req.params.get("operation_id")
+        if not isinstance(op_id, str) or not op_id:
+            return error_response(
+                req.id,
+                ErrorCode.INVALID_PARAMS,
+                "recording.start requires non-empty string 'operation_id'",
+                recoverable=True,
+            )
+
+        with self._state_lock:
+            if self._active_operation_id is not None:
+                return error_response(
+                    req.id,
+                    ErrorCode.BUSY,
+                    f"Operation '{self._active_operation_id}' is already active.",
+                    recoverable=True,
+                )
+
+        device_id = req.params.get("device_id")
+        soft_limit = int(req.params.get("soft_limit_seconds", DEFAULT_SOFT_LIMIT_SECONDS))
+        hard_limit = int(req.params.get("hard_limit_seconds", DEFAULT_HARD_LIMIT_SECONDS))
+        spoken_lang = req.params.get("spoken_language")
+        output_lang = req.params.get("output_language")
+        writing_mode = req.params.get("writing_mode", "smart")
+
+        try:
+            self._recorder.start(
+                device_id=device_id if isinstance(device_id, str) else None,
+                sample_rate_hz=DEFAULT_SAMPLE_RATE_HZ,
+                soft_limit_seconds=soft_limit,
+                hard_limit_seconds=hard_limit,
+            )
+        except AudioCaptureError as exc:
+            return error_response(
+                req.id,
+                ErrorCode.AUDIO_DEVICE_ERROR,
+                str(exc),
+                recoverable=True,
+            )
+
+        with self._state_lock:
+            self._active_operation_id = op_id
+            self._cancelled_operations.discard(op_id)
+            self._active_meta = {
+                "spoken_language": spoken_lang if isinstance(spoken_lang, str) else "auto",
+                "output_language": output_lang if isinstance(output_lang, str) else "auto",
+                "writing_mode": writing_mode if isinstance(writing_mode, str) else "smart",
+            }
+
+        self.emit_event(
+            EventName.RECORDING_STARTED,
+            {
+                "operation_id": op_id,
+                "device_id": device_id,
+                "sample_rate_hz": DEFAULT_SAMPLE_RATE_HZ,
+            },
+            operation_id=op_id,
+        )
+        return ok_response(req.id, {"operation_id": op_id, "recording": True})
+
+    def _handle_recording_stop(self, req: RequestEnvelope) -> ResponseEnvelope:
+        op_id = req.params.get("operation_id")
+        if not isinstance(op_id, str) or not op_id:
+            return error_response(
+                req.id,
+                ErrorCode.INVALID_PARAMS,
+                "recording.stop requires non-empty string 'operation_id'",
+                recoverable=True,
+            )
+
+        with self._state_lock:
+            if self._active_operation_id != op_id:
+                return error_response(
+                    req.id,
+                    ErrorCode.INVALID_PARAMS,
+                    f"Operation '{op_id}' is not the active recording.",
+                    recoverable=True,
+                )
+
+        self._stop_and_transcribe(op_id)
+        return ok_response(req.id, {"operation_id": op_id, "stopping": True})
+
+    def _stop_and_transcribe(self, op_id: str) -> None:
+        pcm16 = self._recorder.stop()
+        with self._state_lock:
+            meta = dict(self._active_meta)
+
+        self.emit_event(
+            EventName.RECORDING_STOPPED,
+            {"operation_id": op_id, "bytes_captured": len(pcm16)},
+            operation_id=op_id,
+        )
+
+        if self._is_cancelled(op_id):
+            with self._state_lock:
+                if self._active_operation_id == op_id:
+                    self._active_operation_id = None
+            return
+
+        worker = threading.Thread(
+            target=self._run_transcription,
+            args=(op_id, pcm16, meta),
+            name=f"jusyap-stt-{op_id}",
+            daemon=True,
+        )
+        worker.start()
+
+    def _run_transcription(
+        self,
+        op_id: str,
+        pcm16: bytes,
+        meta: dict[str, object],
+    ) -> None:
+        try:
+            if self._is_cancelled(op_id):
+                return
+            if not self._stt.is_available():
+                self.emit_event(
+                    EventName.ENGINE_ERROR,
+                    {
+                        "code": ErrorCode.PROVIDER_UNAVAILABLE.value,
+                        "message": "Local transcription engine 'faster-whisper' is not installed.",
+                        "recoverable": False,
+                    },
+                    operation_id=op_id,
+                )
+                return
+
+            req = TranscriptionRequest(
+                operation_id=op_id,
+                pcm16_audio=pcm16,
+                sample_rate_hz=DEFAULT_SAMPLE_RATE_HZ,
+                spoken_language=str(meta.get("spoken_language", "auto")),
+                output_language=str(meta.get("output_language", "auto")),
+            )
+
+            def _progress(chunk_idx: int, total: int, percent: float) -> None:
+                self.emit_event(
+                    EventName.TRANSCRIPTION_PROGRESS,
+                    {
+                        "operation_id": op_id,
+                        "chunk_index": chunk_idx,
+                        "total_chunks": total,
+                        "percent": percent,
+                        "is_live": False,
+                    },
+                    operation_id=op_id,
+                )
+
+            result = self._stt.transcribe(
+                req,
+                is_cancelled=lambda: self._is_cancelled(op_id),
+                on_progress=_progress,
+            )
+
+            if self._is_cancelled(op_id):
+                return
+
+            self.emit_event(
+                EventName.TRANSCRIPTION_COMPLETED,
+                {
+                    "operation_id": op_id,
+                    "transcript": result.transcript,
+                    "detected_language": result.detected_language,
+                    "provider_id": result.provider_id,
+                    "model_id": result.model_id,
+                    "duration_ms": result.duration_ms,
+                },
+                operation_id=op_id,
+            )
+
+            if result.transcript:
+                self.emit_event(
+                    EventName.INSERTION_REQUEST,
+                    {
+                        "operation_id": op_id,
+                        "text": result.transcript,
+                        "original_text": result.transcript,
+                        "writing_mode": str(meta.get("writing_mode", "smart")),
+                        "preserve_original": True,
+                    },
+                    operation_id=op_id,
+                )
+        except TranscriptionCancelledError:
+            logger.info("Transcription cancelled for operation '%s'", op_id)
+        except Exception as exc:
+            logger.exception("Transcription failed for operation '%s'", op_id)
+            code = (
+                ErrorCode.MODEL_NOT_INSTALLED.value
+                if "LocalEntryNotFoundError" in type(exc).__name__
+                or "not found" in str(exc).lower()
+                else ErrorCode.TRANSCRIPTION_FAILED.value
+            )
+            self.emit_event(
+                EventName.ENGINE_ERROR,
+                {
+                    "code": code,
+                    "message": str(exc),
+                    "recoverable": True,
+                },
+                operation_id=op_id,
+            )
+        finally:
+            # Release audio memory reference immediately.
+            del pcm16
+            with self._state_lock:
+                if self._active_operation_id == op_id:
+                    self._active_operation_id = None
+                    self._active_meta = {}
 
     def _handle_cancel(self, req: RequestEnvelope) -> ResponseEnvelope:
         op_id = req.params.get("operation_id")
@@ -221,10 +585,15 @@ class EngineServer:
                 recoverable=True,
             )
 
-        self._cancelled_operations.add(op_id)
-        was_active = self._active_operation_id == op_id
-        if was_active:
-            self._active_operation_id = None
+        with self._state_lock:
+            self._cancelled_operations.add(op_id)
+            was_active = self._active_operation_id == op_id
+            if was_active:
+                self._active_operation_id = None
+                self._active_meta = {}
+
+        if was_active and self._recorder.is_recording:
+            self._recorder.cancel()
 
         self.emit_event(
             EventName.OPERATION_CANCELLED,
@@ -238,8 +607,13 @@ class EngineServer:
         return ok_response(req.id, {"operation_id": op_id, "cancelled": True})
 
     def _handle_shutdown(self, req: RequestEnvelope) -> ResponseEnvelope:
-        self._shutting_down = True
-        self._active_operation_id = None
+        with self._state_lock:
+            self._shutting_down = True
+            self._active_operation_id = None
+            self._active_meta = {}
+        if self._recorder.is_recording:
+            self._recorder.cancel()
+        self._stt.unload()
         logger.info("Shutting down JusYap engine gracefully")
         return ok_response(req.id, {"shutting_down": True})
 
@@ -249,6 +623,7 @@ class EngineServer:
             response = self.handle_line(line)
             if response is not None:
                 self._emit(response)
-            if self._shutting_down:
-                break
+            with self._state_lock:
+                if self._shutting_down:
+                    break
         return 0

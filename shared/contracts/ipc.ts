@@ -109,6 +109,7 @@ export type IpcRequestMethod =
   | "engine.init"
   | "engine.health"
   | "engine.shutdown"
+  | "audio.list_devices"
   | "recording.start"
   | "recording.stop"
   | "operation.cancel"

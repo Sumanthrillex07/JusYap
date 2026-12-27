@@ -3,6 +3,7 @@ import {
   DEFAULT_APP_WRITING_MODES,
   ENHANCEMENT_PROVIDER_ORDER,
   IPC_PROTOCOL_VERSION,
+  type RecordingMode,
   type ThemePreference,
   type WritingMode,
 } from "@shared/contracts/ipc";
@@ -11,7 +12,9 @@ import {
   desktopApi,
   isTauriRuntime,
   type AppInfo,
+  type AudioDeviceInfo,
   type EngineHealth,
+  type InsertionBehavior,
   type SupervisorStatus,
 } from "./lib/tauriBridge";
 
@@ -33,8 +36,8 @@ const NAV_ITEMS: ReadonlyArray<{
   phase?: string;
 }> = [
   { id: "general", label: "General" },
-  { id: "voice", label: "Voice", phase: "P2" },
-  { id: "shortcuts", label: "Shortcuts", phase: "P2" },
+  { id: "voice", label: "Voice" },
+  { id: "shortcuts", label: "Shortcuts" },
   { id: "transcription", label: "Transcription", phase: "P3" },
   { id: "ai-models", label: "AI Models", phase: "P4" },
   { id: "writing", label: "Writing", phase: "P4" },
@@ -70,6 +73,13 @@ export function App() {
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
   const [writingMode, setWritingMode] = useState<WritingMode>("smart");
   const [minimizeToTray, setMinimizeToTray] = useState(true);
+  const [insertionBehavior, setInsertionBehavior] = useState<InsertionBehavior>("auto_insert");
+  const [shortcutAccel, setShortcutAccel] = useState("Control+Shift+Space");
+  const [recordingMode, setRecordingMode] = useState<RecordingMode>("toggle");
+  const [devices, setDevices] = useState<AudioDeviceInfo[]>([]);
+  const [selectedDeviceId, setSelectedDeviceId] = useState<string>("");
+  const [activeOpId, setActiveOpId] = useState<string | null>(null);
+  const [shortcutMessage, setShortcutMessage] = useState<string | null>(null);
   const [engineStatus, setEngineStatus] = useState<SupervisorStatus | null>(null);
   const [health, setHealth] = useState<EngineHealth | null>(null);
   const [engineError, setEngineError] = useState<string | null>(null);
@@ -85,11 +95,20 @@ export function App() {
       setAppInfo(info);
       setWritingMode(snapshot.default_writing_mode);
       setMinimizeToTray(snapshot.minimize_to_tray);
+      setInsertionBehavior(snapshot.insertion_behavior);
+      setShortcutAccel(snapshot.shortcut.accelerator);
+      setRecordingMode(snapshot.shortcut.recording_mode);
+      setSelectedDeviceId(snapshot.selected_device_id ?? "");
+      setActiveOpId(snapshot.active_operation_id);
       setEngineStatus(snapshot.engine);
       setEngineError(snapshot.engine.last_error);
       if (snapshot.engine.state === "ready") {
-        const h = await desktopApi.getEngineHealth();
+        const [h, devRes] = await Promise.all([
+          desktopApi.getEngineHealth(),
+          desktopApi.listAudioDevices().catch(() => ({ devices: [] })),
+        ]);
         setHealth(h);
+        setDevices(devRes.devices ?? []);
       }
     } catch (err) {
       setEngineError(err instanceof Error ? err.message : String(err));
@@ -150,6 +169,80 @@ export function App() {
     if (!inTauri) return;
     try {
       await desktopApi.setMinimizeToTray(checked);
+    } catch (err) {
+      setEngineError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleRefreshDevices = async () => {
+    if (!inTauri) return;
+    setEngineError(null);
+    try {
+      const res = await desktopApi.listAudioDevices();
+      setDevices(res.devices ?? []);
+    } catch (err) {
+      setEngineError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleDeviceSelect = async (deviceId: string) => {
+    setSelectedDeviceId(deviceId);
+    if (!inTauri) return;
+    try {
+      await desktopApi.setSelectedDevice(deviceId || null);
+    } catch (err) {
+      setEngineError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleInsertionBehavior = async (behavior: InsertionBehavior) => {
+    setInsertionBehavior(behavior);
+    if (!inTauri) return;
+    try {
+      await desktopApi.setInsertionBehavior(behavior);
+    } catch (err) {
+      setEngineError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleSaveShortcut = async () => {
+    setShortcutMessage(null);
+    if (!inTauri) {
+      setShortcutMessage("Shortcut changes apply inside the Tauri desktop app.");
+      return;
+    }
+    try {
+      await desktopApi.setShortcutConfig({
+        accelerator: shortcutAccel.trim(),
+        recording_mode: recordingMode,
+      });
+      setShortcutMessage("Global shortcut saved.");
+    } catch (err) {
+      setShortcutMessage(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleToggleRecording = async () => {
+    if (!inTauri) return;
+    setEngineError(null);
+    try {
+      if (activeOpId) {
+        await desktopApi.stopRecording();
+        setActiveOpId(null);
+      } else {
+        const opId = await desktopApi.startRecording();
+        setActiveOpId(opId);
+      }
+    } catch (err) {
+      setEngineError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleCancelRecording = async () => {
+    if (!inTauri || !activeOpId) return;
+    try {
+      await desktopApi.cancelOperation(activeOpId);
+      setActiveOpId(null);
     } catch (err) {
       setEngineError(err instanceof Error ? err.message : String(err));
     }
@@ -377,6 +470,172 @@ export function App() {
             </div>
           )}
 
+          {section === "voice" && (
+            <div className="space-y-5">
+              <section className="jy-card p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-semibold">Microphone</h2>
+                    <p className="text-xs text-[var(--jy-text-secondary)]">
+                      In-memory PCM16 capture (16 kHz mono). Audio is never saved to disk.
+                    </p>
+                  </div>
+                  {inTauri ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleRefreshDevices()}
+                      className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] bg-[var(--jy-bg)] px-3 py-1.5 text-xs font-medium hover:bg-[var(--jy-secondary)]/55 cursor-pointer"
+                    >
+                      Refresh Devices
+                    </button>
+                  ) : null}
+                </div>
+
+                <label className="block space-y-1.5 text-xs">
+                  <span className="font-medium text-[var(--jy-text-secondary)]">Input device</span>
+                  <select
+                    value={selectedDeviceId}
+                    onChange={(e) => void handleDeviceSelect(e.target.value)}
+                    disabled={!inTauri}
+                    className="w-full rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] bg-[var(--jy-bg)] px-3 py-2 text-xs text-[var(--jy-text-primary)] disabled:opacity-60"
+                  >
+                    <option value="">System Default Microphone</option>
+                    {devices.map((d) => (
+                      <option key={d.device_id} value={d.device_id}>
+                        {d.name} ({d.sample_rate_hz} Hz)
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {inTauri ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void handleToggleRecording()}
+                        className="rounded-[var(--jy-radius-sm)] bg-[var(--jy-text-primary)] text-[var(--jy-surface)] px-3.5 py-1.5 text-xs font-medium hover:opacity-90 cursor-pointer"
+                      >
+                        {activeOpId ? "Stop & Transcribe" : "Start Recording"}
+                      </button>
+                      {activeOpId ? (
+                        <button
+                          type="button"
+                          onClick={() => void handleCancelRecording()}
+                          className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-status-error)]/40 px-3.5 py-1.5 text-xs font-medium text-[var(--jy-status-error)] cursor-pointer"
+                        >
+                          Cancel & Discard
+                        </button>
+                      ) : null}
+                    </>
+                  ) : (
+                    <p className="text-xs text-[var(--jy-text-muted)]">
+                      Open inside Tauri desktop app to capture real microphone audio.
+                    </p>
+                  )}
+                </div>
+              </section>
+
+              <section className="jy-card p-5 space-y-3">
+                <h2 className="text-sm font-semibold">Text Insertion Behavior</h2>
+                <div className="grid gap-2 sm:grid-cols-3">
+                  {(
+                    [
+                      { value: "auto_insert", label: "Auto-insert" },
+                      { value: "preview_before_insert", label: "Preview first" },
+                      { value: "clipboard_only", label: "Clipboard only" },
+                    ] as const
+                  ).map((opt) => {
+                    const active = insertionBehavior === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => void handleInsertionBehavior(opt.value)}
+                        className={`rounded-[var(--jy-radius-sm)] border px-3 py-2 text-xs font-medium cursor-pointer ${
+                          active
+                            ? "border-[var(--jy-accent-dark)] bg-[var(--jy-accent-soft)]"
+                            : "border-[var(--jy-border-subtle)] bg-[var(--jy-bg)]/50 hover:border-[var(--jy-border)]"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            </div>
+          )}
+
+          {section === "shortcuts" && (
+            <section className="jy-card p-5 space-y-4">
+              <div>
+                <h2 className="text-sm font-semibold">Global Dictation Shortcut</h2>
+                <p className="text-xs text-[var(--jy-text-secondary)]">
+                  Triggers recording from any desktop application.
+                </p>
+              </div>
+
+              <label className="block space-y-1.5 text-xs">
+                <span className="font-medium text-[var(--jy-text-secondary)]">Accelerator</span>
+                <input
+                  type="text"
+                  value={shortcutAccel}
+                  onChange={(e) => setShortcutAccel(e.target.value)}
+                  className="w-full rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] bg-[var(--jy-bg)] px-3 py-2 font-code text-xs"
+                />
+              </label>
+
+              <fieldset className="space-y-2">
+                <legend className="text-xs font-medium text-[var(--jy-text-secondary)]">
+                  Recording mode
+                </legend>
+                <div className="inline-flex rounded-[var(--jy-radius-pill)] border border-[var(--jy-border)] bg-[var(--jy-bg)] p-1">
+                  {(["toggle", "hold"] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      aria-pressed={recordingMode === m}
+                      onClick={() => setRecordingMode(m)}
+                      className={`rounded-[var(--jy-radius-pill)] px-4 py-1.5 text-xs font-medium cursor-pointer ${
+                        recordingMode === m
+                          ? "bg-[var(--jy-text-primary)] text-[var(--jy-surface)]"
+                          : "text-[var(--jy-text-secondary)] hover:text-[var(--jy-text-primary)]"
+                      }`}
+                    >
+                      {m === "toggle" ? "Toggle-to-speak" : "Hold-to-speak"}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => void handleSaveShortcut()}
+                  className="rounded-[var(--jy-radius-sm)] bg-[var(--jy-text-primary)] text-[var(--jy-surface)] px-4 py-1.5 text-xs font-medium hover:opacity-90 cursor-pointer"
+                >
+                  Save Shortcut
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShortcutAccel("Control+Shift+Space");
+                    setRecordingMode("toggle");
+                    setShortcutMessage(null);
+                  }}
+                  className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] px-3.5 py-1.5 text-xs font-medium cursor-pointer"
+                >
+                  Restore Default
+                </button>
+              </div>
+              {shortcutMessage ? (
+                <p className="text-xs text-[var(--jy-text-secondary)]">{shortcutMessage}</p>
+              ) : null}
+            </section>
+          )}
+
           {section === "appearance" && (
             <section className="jy-card p-5 space-y-4">
               <div>
@@ -444,7 +703,11 @@ export function App() {
             </section>
           )}
 
-          {section !== "general" && section !== "appearance" && section !== "about" && (
+          {section !== "general" &&
+            section !== "voice" &&
+            section !== "shortcuts" &&
+            section !== "appearance" &&
+            section !== "about" && (
             <section className="jy-card p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-semibold">Scheduled for {NAV_ITEMS.find((i) => i.id === section)?.phase}</h2>

@@ -49,6 +49,8 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<TrayHandles> {
         .build(app)?;
 
     let open_item = MenuItemBuilder::with_id("open_settings", "Open Settings").build(app)?;
+    let start_rec_item = MenuItemBuilder::with_id("start_recording", "Start Recording").build(app)?;
+    let stop_rec_item = MenuItemBuilder::with_id("stop_recording", "Stop Recording").build(app)?;
     let restart_item = MenuItemBuilder::with_id("restart_engine", "Restart Engine").build(app)?;
     let quit_item = MenuItemBuilder::with_id("quit", "Quit JusYap").build(app)?;
 
@@ -75,6 +77,8 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<TrayHandles> {
         .item(&status_item)
         .separator()
         .item(&open_item)
+        .item(&start_rec_item)
+        .item(&stop_rec_item)
         .item(&mode_submenu)
         .separator()
         .item(&restart_item)
@@ -89,6 +93,20 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<TrayHandles> {
             let id = event.id().as_ref();
             if id == "open_settings" {
                 show_main_window(app);
+            } else if id == "start_recording" {
+                let app_clone = app.clone();
+                std::thread::spawn(move || {
+                    if let Err(err) = crate::shortcuts::start_recording_op(&app_clone) {
+                        let _ = app_clone.emit("recording://error", err);
+                    }
+                });
+            } else if id == "stop_recording" {
+                let app_clone = app.clone();
+                std::thread::spawn(move || {
+                    if let Err(err) = crate::shortcuts::stop_recording_op(&app_clone) {
+                        let _ = app_clone.emit("recording://error", err);
+                    }
+                });
             } else if id == "restart_engine" {
                 let app_clone = app.clone();
                 std::thread::spawn(move || {

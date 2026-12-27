@@ -1,19 +1,24 @@
-//! Text insertion abstraction (Phase 6).
+//! Text insertion abstraction (Phase 2 clipboard fallback, Phase 6 native API).
 //!
 //! Strategy order:
 //! 1. Native OS accessibility/text insertion API where supported.
 //! 2. Clipboard-based paste fallback with clipboard preservation where feasible.
 
+pub mod clipboard;
+
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
 pub enum InsertionBehavior {
     AutoInsert,
     PreviewBeforeInsert,
     ClipboardOnly,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
 pub enum InsertionStrategy {
     NativeApi,
     ClipboardPaste,

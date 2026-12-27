@@ -99,7 +99,7 @@ def test_unimplemented_method_fails_explicitly_without_faking() -> None:
     )
     assert init_resp is not None and init_resp.ok is True
 
-    resp = server.handle_line(_req("2", "recording.start", {"operation_id": "op-1"}))
+    resp = server.handle_line(_req("2", "enhancement.enhance", {"operation_id": "op-1"}))
     assert resp is not None
     assert resp.ok is False
     assert resp.error is not None

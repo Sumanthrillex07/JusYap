@@ -2,11 +2,11 @@
  * Typed bridge to Tauri 2 commands & events.
  *
  * Detects whether the frontend is running inside the real Tauri desktop shell
- * or a plain browser. Never fabricates engine health or IPC responses when
- * running outside Tauri.
+ * or a plain browser. Never fabricates engine health, audio levels, or IPC
+ * responses when running outside Tauri.
  */
 
-import type { WritingMode } from "@shared/contracts/ipc";
+import type { RecordingMode, WritingMode } from "@shared/contracts/ipc";
 
 export interface AppInfo {
   name: string;
@@ -23,6 +23,24 @@ export type EngineLifecycleState =
   | "crashed"
   | "shutting_down";
 
+export type InsertionBehavior =
+  | "auto_insert"
+  | "preview_before_insert"
+  | "clipboard_only";
+
+export interface ShortcutConfig {
+  accelerator: string;
+  recording_mode: RecordingMode;
+}
+
+export interface AudioDeviceInfo {
+  device_id: string;
+  name: string;
+  channels: number;
+  sample_rate_hz: number;
+  is_default: boolean;
+}
+
 export interface SupervisorStatus {
   state: EngineLifecycleState;
   launch_mode: string;
@@ -32,6 +50,10 @@ export interface SupervisorStatus {
 export interface SettingsSnapshot {
   default_writing_mode: WritingMode;
   minimize_to_tray: boolean;
+  insertion_behavior: InsertionBehavior;
+  selected_device_id: string | null;
+  shortcut: ShortcutConfig;
+  active_operation_id: string | null;
   engine: SupervisorStatus;
 }
 
@@ -49,17 +71,9 @@ type TauriInternals = {
   invoke: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
 };
 
-type TauriEventGlobal = {
-  listen?: <T>(
-    event: string,
-    handler: (ev: { payload: T }) => void,
-  ) => Promise<() => void>;
-};
-
 declare global {
   interface Window {
     __TAURI_INTERNALS__?: TauriInternals;
-    __TAURI__?: { event?: TauriEventGlobal };
   }
 }
 
@@ -85,6 +99,18 @@ export const desktopApi = {
   getSettingsSnapshot: () => invokeCommand<SettingsSnapshot>("get_settings_snapshot"),
   getEngineHealth: () => invokeCommand<EngineHealth>("get_engine_health"),
   restartEngine: () => invokeCommand<SettingsSnapshot>("restart_engine"),
+  listAudioDevices: () =>
+    invokeCommand<{ devices: AudioDeviceInfo[] }>("list_audio_devices"),
+  setSelectedDevice: (deviceId: string | null) =>
+    invokeCommand<string | null>("set_selected_device", { deviceId }),
+  startRecording: () => invokeCommand<string>("start_recording"),
+  stopRecording: () => invokeCommand<string>("stop_recording"),
+  cancelOperation: (operationId: string) =>
+    invokeCommand<Record<string, unknown>>("cancel_operation", { operationId }),
+  setShortcutConfig: (config: ShortcutConfig) =>
+    invokeCommand<ShortcutConfig>("set_shortcut_config", { config }),
+  setInsertionBehavior: (behavior: InsertionBehavior) =>
+    invokeCommand<InsertionBehavior>("set_insertion_behavior", { behavior }),
   setDefaultWritingMode: (mode: WritingMode) =>
     invokeCommand<WritingMode>("set_default_writing_mode", { mode }),
   setMinimizeToTray: (enabled: boolean) =>

@@ -3,20 +3,24 @@
 //! Responsibilities:
 //! - Application lifecycle, windows, and system tray (Phase 1)
 //! - Python AI engine sidecar supervision & stdio IPC (Phase 1)
-//! - Global keyboard shortcuts (Phase 2)
+//! - Global keyboard shortcuts for toggle & hold modes (Phase 2)
+//! - Clipboard-paste text insertion with preservation fallback (Phase 2)
 //! - Active application detection (`context` module, Phase 6)
-//! - Native text insertion & clipboard fallback (`insertion` module, Phase 6)
 
 pub mod context;
 pub mod insertion;
 pub mod ipc;
+pub mod shortcuts;
 pub mod state;
 pub mod tray;
 
+use insertion::clipboard::ClipboardTextInserter;
+use insertion::{InsertionBehavior, TextInserter};
 use ipc::supervisor::resolve_sidecar_launch;
-use state::{is_valid_writing_mode, AppState, SettingsSnapshot};
+use state::{is_valid_writing_mode, AppState, SettingsSnapshot, ShortcutConfig};
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::Duration;
 use tauri::{Emitter, Manager, RunEvent, State, WindowEvent};
 use tray::TrayHandles;
 
@@ -51,11 +55,55 @@ fn restart_engine(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<S
 }
 
 #[tauri::command]
+fn list_audio_devices(state: State<'_, AppState>) -> Result<BTreeMap<String, serde_json::Value>, String> {
+    state
+        .supervisor
+        .request("audio.list_devices", BTreeMap::new(), Duration::from_secs(5))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_selected_device(state: State<'_, AppState>, device_id: Option<String>) -> Option<String> {
+    if let Ok(mut guard) = state.selected_device_id.lock() {
+        *guard = device_id.clone();
+    }
+    device_id
+}
+
+#[tauri::command]
+fn start_recording(app: tauri::AppHandle) -> Result<String, String> {
+    shortcuts::start_recording_op(&app)
+}
+
+#[tauri::command]
+fn stop_recording(app: tauri::AppHandle) -> Result<String, String> {
+    shortcuts::stop_recording_op(&app)
+}
+
+#[tauri::command]
 fn cancel_operation(state: State<'_, AppState>, operation_id: String) -> Result<BTreeMap<String, serde_json::Value>, String> {
+    if let Ok(mut active) = state.active_operation_id.lock() {
+        if active.as_deref() == Some(operation_id.as_str()) {
+            *active = None;
+        }
+    }
     state
         .supervisor
         .cancel_operation(&operation_id)
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_shortcut_config(app: tauri::AppHandle, config: ShortcutConfig) -> Result<ShortcutConfig, String> {
+    shortcuts::update_shortcut(&app, config)
+}
+
+#[tauri::command]
+fn set_insertion_behavior(state: State<'_, AppState>, behavior: InsertionBehavior) -> InsertionBehavior {
+    if let Ok(mut guard) = state.insertion_behavior.lock() {
+        *guard = behavior;
+    }
+    behavior
 }
 
 #[tauri::command]
@@ -94,11 +142,76 @@ pub fn run() {
             let handles = tray::setup_tray(&handle)?;
             app.manage(handles);
 
+            #[cfg(desktop)]
+            shortcuts::init_global_shortcuts(&handle)?;
+
             let state = app.state::<AppState>();
 
-            // Forward engine IPC events to frontend webviews.
+            // Forward engine IPC events to frontend webviews and handle insertion requests.
             let emit_handle = handle.clone();
             state.supervisor.set_event_callback(Arc::new(move |ev| {
+                if matches!(
+                    ev.event.as_str(),
+                    "recording.stopped" | "operation.cancelled" | "engine.error"
+                ) {
+                    if let Some(s) = emit_handle.try_state::<AppState>() {
+                        if let Ok(mut active) = s.active_operation_id.lock() {
+                            if ev.operation_id.is_some() && *active == ev.operation_id {
+                                *active = None;
+                            }
+                        }
+                    }
+                }
+                if ev.event == "insertion.request" {
+                    if let Some(text) = ev.payload.get("text").and_then(|v| v.as_str()) {
+                        let text_owned = text.to_string();
+                        let op_id = ev.operation_id.clone();
+                        let ins_handle = emit_handle.clone();
+                        std::thread::spawn(move || {
+                            let behavior = ins_handle
+                                .state::<AppState>()
+                                .insertion_behavior
+                                .lock()
+                                .map(|b| *b)
+                                .unwrap_or(InsertionBehavior::AutoInsert);
+
+                            if behavior == InsertionBehavior::PreviewBeforeInsert {
+                                let _ = ins_handle.emit(
+                                    "insertion://preview",
+                                    serde_json::json!({ "operation_id": op_id, "text": text_owned }),
+                                );
+                                return;
+                            }
+
+                            let inserter = ClipboardTextInserter::new();
+                            match inserter.insert(&text_owned, behavior) {
+                                Ok(strategy) => {
+                                    let _ = ins_handle.emit(
+                                        "insertion://result",
+                                        serde_json::json!({
+                                            "ok": true,
+                                            "operation_id": op_id,
+                                            "strategy": strategy,
+                                            "text": text_owned
+                                        }),
+                                    );
+                                }
+                                Err(err) => {
+                                    // Preserve final text so user can copy it manually.
+                                    let _ = ins_handle.emit(
+                                        "insertion://result",
+                                        serde_json::json!({
+                                            "ok": false,
+                                            "operation_id": op_id,
+                                            "error": err.to_string(),
+                                            "text": text_owned
+                                        }),
+                                    );
+                                }
+                            }
+                        });
+                    }
+                }
                 let _ = emit_handle.emit("ipc://event", ev);
             }));
 
@@ -148,7 +261,13 @@ pub fn run() {
             get_settings_snapshot,
             get_engine_health,
             restart_engine,
+            list_audio_devices,
+            set_selected_device,
+            start_recording,
+            stop_recording,
             cancel_operation,
+            set_shortcut_config,
+            set_insertion_behavior,
             set_default_writing_mode,
             set_minimize_to_tray
         ])

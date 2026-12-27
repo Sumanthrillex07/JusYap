@@ -38,6 +38,22 @@ describe("JusYap Phase 1 Settings Shell", () => {
     expect(darkBtn).toHaveAttribute("aria-pressed", "true");
   });
 
+  it("shows Voice and Shortcuts controls without fake audio or dead buttons", () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Voice" }));
+    expect(screen.getByLabelText(/Input device/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Clipboard only" }));
+    expect(screen.getByRole("button", { name: "Clipboard only" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Shortcuts" }));
+    const holdBtn = screen.getByRole("button", { name: "Hold-to-speak" });
+    fireEvent.click(holdBtn);
+    expect(holdBtn).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("shows honest non-wired status on upcoming phase sections", () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: /AI Models/i }));

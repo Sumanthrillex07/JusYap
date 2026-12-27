@@ -1,15 +1,39 @@
-//! Application state shared across Tauri commands and the system tray.
+//! Application state shared across Tauri commands, global shortcuts, and the system tray.
 
+use crate::insertion::InsertionBehavior;
 use crate::ipc::supervisor::{EngineSupervisor, SupervisorStatus};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 pub const WRITING_MODES: &[&str] = &["standard", "smart", "professional", "developer", "casual"];
+
+#[cfg(target_os = "macos")]
+pub const DEFAULT_SHORTCUT: &str = "CommandOrControl+Shift+Space";
+#[cfg(not(target_os = "macos"))]
+pub const DEFAULT_SHORTCUT: &str = "Control+Shift+Space";
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RecordingMode {
+    Toggle,
+    Hold,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ShortcutConfig {
+    pub accelerator: String,
+    pub recording_mode: RecordingMode,
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct SettingsSnapshot {
     pub default_writing_mode: String,
     pub minimize_to_tray: bool,
+    pub insertion_behavior: InsertionBehavior,
+    pub selected_device_id: Option<String>,
+    pub shortcut: ShortcutConfig,
+    pub active_operation_id: Option<String>,
     pub engine: SupervisorStatus,
 }
 
@@ -17,6 +41,11 @@ pub struct AppState {
     pub supervisor: EngineSupervisor,
     pub default_writing_mode: Mutex<String>,
     pub minimize_to_tray: Mutex<bool>,
+    pub insertion_behavior: Mutex<InsertionBehavior>,
+    pub selected_device_id: Mutex<Option<String>>,
+    pub shortcut: Mutex<ShortcutConfig>,
+    pub active_operation_id: Mutex<Option<String>>,
+    next_op_id: AtomicU64,
 }
 
 impl AppState {
@@ -25,7 +54,19 @@ impl AppState {
             supervisor: EngineSupervisor::new(),
             default_writing_mode: Mutex::new("smart".to_string()),
             minimize_to_tray: Mutex::new(true),
+            insertion_behavior: Mutex::new(InsertionBehavior::AutoInsert),
+            selected_device_id: Mutex::new(None),
+            shortcut: Mutex::new(ShortcutConfig {
+                accelerator: DEFAULT_SHORTCUT.to_string(),
+                recording_mode: RecordingMode::Toggle,
+            }),
+            active_operation_id: Mutex::new(None),
+            next_op_id: AtomicU64::new(1),
         }
+    }
+
+    pub fn next_operation_id(&self) -> String {
+        format!("op-{}", self.next_op_id.fetch_add(1, Ordering::Relaxed))
     }
 
     pub fn snapshot(&self) -> SettingsSnapshot {
@@ -36,6 +77,21 @@ impl AppState {
                 .map(|m| m.clone())
                 .unwrap_or_else(|_| "smart".to_string()),
             minimize_to_tray: self.minimize_to_tray.lock().map(|v| *v).unwrap_or(true),
+            insertion_behavior: self
+                .insertion_behavior
+                .lock()
+                .map(|v| *v)
+                .unwrap_or(InsertionBehavior::AutoInsert),
+            selected_device_id: self.selected_device_id.lock().ok().and_then(|v| v.clone()),
+            shortcut: self
+                .shortcut
+                .lock()
+                .map(|c| c.clone())
+                .unwrap_or(ShortcutConfig {
+                    accelerator: DEFAULT_SHORTCUT.to_string(),
+                    recording_mode: RecordingMode::Toggle,
+                }),
+            active_operation_id: self.active_operation_id.lock().ok().and_then(|v| v.clone()),
             engine: self.supervisor.status(),
         }
     }
