@@ -87,16 +87,14 @@ impl AppState {
             spoken_language: Mutex::new("auto".to_string()),
             output_language: Mutex::new("auto".to_string()),
             transcription_provider: Mutex::new(
-                if crate::credentials::has_api_key("groq_whisper")
-                    || crate::credentials::has_api_key("groq")
-                {
-                    "groq_whisper".to_string()
-                } else if crate::credentials::has_api_key("openai_whisper")
-                    || crate::credentials::has_api_key("openai")
+                if !crate::credentials::has_api_key("groq_whisper")
+                    && !crate::credentials::has_api_key("groq")
+                    && (crate::credentials::has_api_key("openai_whisper")
+                        || crate::credentials::has_api_key("openai"))
                 {
                     "openai_whisper".to_string()
                 } else {
-                    "faster_whisper".to_string()
+                    "groq_whisper".to_string()
                 },
             ),
             enhancement_enabled: Mutex::new(true),
@@ -150,7 +148,7 @@ impl AppState {
                 .transcription_provider
                 .lock()
                 .map(|v| v.clone())
-                .unwrap_or_else(|_| "faster_whisper".to_string()),
+                .unwrap_or_else(|_| "groq_whisper".to_string()),
             enhancement_enabled: self.enhancement_enabled.lock().map(|v| *v).unwrap_or(true),
             primary_enhancement_provider: self
                 .primary_enhancement_provider

@@ -59,7 +59,7 @@ pub fn start_recording_op(app: &AppHandle) -> Result<String, String> {
         .transcription_provider
         .lock()
         .map(|s| s.clone())
-        .unwrap_or_else(|_| "faster_whisper".to_string());
+        .unwrap_or_else(|_| "groq_whisper".to_string());
 
     // Look up matching API key from OS keychain (reuse Groq/OpenAI keys seamlessly).
     let stt_api_key = match stt_provider.as_str() {

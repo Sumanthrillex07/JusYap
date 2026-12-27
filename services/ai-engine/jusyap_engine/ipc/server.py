@@ -646,7 +646,7 @@ class EngineServer:
         spoken_lang = req.params.get("spoken_language")
         output_lang = req.params.get("output_language")
         writing_mode = req.params.get("writing_mode", "smart")
-        stt_provider = req.params.get("transcription_provider", "faster_whisper")
+        stt_provider = req.params.get("transcription_provider", "groq_whisper")
         stt_api_key = req.params.get("transcription_api_key")
         enh_enabled = bool(req.params.get("enhancement_enabled", False))
         enh_provider = req.params.get("enhancement_provider", "groq")
@@ -676,7 +676,7 @@ class EngineServer:
                 "spoken_language": spoken_lang if isinstance(spoken_lang, str) else "auto",
                 "output_language": output_lang if isinstance(output_lang, str) else "auto",
                 "writing_mode": writing_mode if isinstance(writing_mode, str) else "smart",
-                "transcription_provider": stt_provider if isinstance(stt_provider, str) else "faster_whisper",
+                "transcription_provider": stt_provider if isinstance(stt_provider, str) else "groq_whisper",
                 "transcription_api_key": stt_api_key if isinstance(stt_api_key, str) else None,
                 "enhancement_enabled": enh_enabled,
                 "enhancement_provider": enh_provider if isinstance(enh_provider, str) else "groq",
@@ -752,7 +752,7 @@ class EngineServer:
             if self._is_cancelled(op_id):
                 return
 
-            provider_id = str(meta.get("transcription_provider", "faster_whisper"))
+            provider_id = str(meta.get("transcription_provider", "groq_whisper"))
             api_key = meta.get("transcription_api_key")
             api_key_str = api_key if isinstance(api_key, str) and api_key.strip() else None
 

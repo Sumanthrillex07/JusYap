@@ -28,8 +28,8 @@ const STEPS: ReadonlyArray<{ title: string; subtitle: string; body: string }> = 
   },
   {
     title: "Transcription provider",
-    subtitle: "Local by default — cloud is always opt-in.",
-    body: "Choose Faster-Whisper or whisper.cpp for private on-device transcription, or OpenAI / Groq Whisper with your own API key.",
+    subtitle: "Cloud by default — local whenever you want.",
+    body: "JusYap defaults to fast cloud transcription (Groq Whisper / OpenAI Whisper with your BYOK key). Switch to Faster-Whisper or whisper.cpp anytime for offline on-device privacy.",
   },
   {
     title: "Model or cloud setup",

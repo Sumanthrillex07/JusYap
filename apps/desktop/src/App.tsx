@@ -144,7 +144,7 @@ export function App() {
   const [recordingMode, setRecordingMode] = useState<RecordingMode>("toggle");
   const [devices, setDevices] = useState<AudioDeviceInfo[]>([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState<string>("");
-  const [transcriptionProvider, setTranscriptionProvider] = useState("faster_whisper");
+  const [transcriptionProvider, setTranscriptionProvider] = useState("groq_whisper");
   const [spokenLanguage, setSpokenLanguage] = useState("auto");
   const [outputLanguage, setOutputLanguage] = useState("auto");
   const [modelCatalog, setModelCatalog] = useState<ModelListResult | null>(null);
