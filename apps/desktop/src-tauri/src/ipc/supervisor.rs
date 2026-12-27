@@ -7,7 +7,7 @@
 use super::{EventEnvelope, RequestEnvelope, ResponseEnvelope, IPC_PROTOCOL_VERSION};
 use serde::Serialize;
 use serde_json::Value;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -65,6 +65,7 @@ struct SharedState {
     pending: HashMap<String, Sender<ResponseEnvelope>>,
     launch_mode: String,
     last_error: Option<String>,
+    recent_stderr: VecDeque<String>,
 }
 
 pub struct EngineSupervisor {
@@ -89,32 +90,51 @@ fn now_ms() -> u64 {
         .as_millis() as u64
 }
 
-/// Resolve the sidecar executable next to the running binary, or fall back to
-/// `python -m jusyap_engine` in local source checkouts.
+pub fn plain_sidecar_filename() -> &'static str {
+    if cfg!(windows) {
+        "jusyap-engine.exe"
+    } else {
+        "jusyap-engine"
+    }
+}
+
+/// Resolve the sidecar executable bundled by Tauri (stripped target triple in installed
+/// bundles, e.g. `jusyap-engine.exe`), or fall back to `python -m jusyap_engine` in
+/// local source checkouts.
 pub fn resolve_sidecar_launch(resource_dir: Option<&Path>) -> SidecarLaunch {
-    let exe_name = sidecar_filename();
+    let plain_name = plain_sidecar_filename();
+    let triple_name = sidecar_filename();
+
     if let Ok(current_exe) = std::env::current_exe() {
         if let Some(dir) = current_exe.parent() {
-            let candidate = dir.join(&exe_name);
-            if candidate.is_file() {
-                return SidecarLaunch::Binary(candidate);
-            }
-            let alt = dir.join("binaries").join(&exe_name);
-            if alt.is_file() {
-                return SidecarLaunch::Binary(alt);
+            for candidate in [
+                dir.join(plain_name),
+                dir.join(&triple_name),
+                dir.join("binaries").join(plain_name),
+                dir.join("binaries").join(&triple_name),
+            ] {
+                if candidate.is_file() {
+                    return SidecarLaunch::Binary(candidate);
+                }
             }
         }
     }
 
     if let Some(res_dir) = resource_dir {
-        let candidate = res_dir.join("binaries").join(&exe_name);
-        if candidate.is_file() {
-            return SidecarLaunch::Binary(candidate);
+        for candidate in [
+            res_dir.join(plain_name),
+            res_dir.join(&triple_name),
+            res_dir.join("binaries").join(plain_name),
+            res_dir.join("binaries").join(&triple_name),
+        ] {
+            if candidate.is_file() {
+                return SidecarLaunch::Binary(candidate);
+            }
         }
     }
 
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let dev_bin = manifest_dir.join("binaries").join(&exe_name);
+    let dev_bin = manifest_dir.join("binaries").join(&triple_name);
     if dev_bin.is_file() {
         return SidecarLaunch::Binary(dev_bin);
     }
@@ -194,6 +214,7 @@ impl EngineSupervisor {
                 pending: HashMap::new(),
                 launch_mode: "none".to_string(),
                 last_error: None,
+                recent_stderr: VecDeque::new(),
             })),
             next_id: AtomicU64::new(1),
             shutting_down: Arc::new(AtomicBool::new(false)),
@@ -265,6 +286,13 @@ impl EngineSupervisor {
             cmd.creation_flags(CREATE_NO_WINDOW);
         }
 
+        {
+            let mut guard = self.inner.lock().expect("supervisor mutex poisoned");
+            guard.launch_mode = mode_label.clone();
+            guard.recent_stderr.clear();
+            guard.last_error = None;
+        }
+
         let mut child = cmd.spawn().map_err(|e| {
             let msg = format!("{mode_label}: {e}");
             self.set_state(EngineLifecycleState::Crashed, Some(msg.clone()));
@@ -291,12 +319,23 @@ impl EngineSupervisor {
 
         // Reader thread for stderr diagnostics (never mixed into stdout IPC).
         if let Some(err_stream) = stderr {
+            let inner_err_ref = Arc::clone(&self.inner);
             thread::Builder::new()
                 .name("jusyap-engine-stderr".to_string())
                 .spawn(move || {
                     let reader = BufReader::new(err_stream);
                     for line in reader.lines().map_while(Result::ok) {
                         eprintln!("[engine stderr] {line}");
+                        let trimmed = line.trim();
+                        if !trimmed.is_empty() {
+                            if let Ok(mut guard) = inner_err_ref.lock() {
+                                if guard.recent_stderr.len() >= 5 {
+                                    guard.recent_stderr.pop_front();
+                                }
+                                let snippet: String = trimmed.chars().take(240).collect();
+                                guard.recent_stderr.push_back(snippet);
+                            }
+                        }
                     }
                 })
                 .ok();
@@ -349,10 +388,14 @@ impl EngineSupervisor {
                     guard.pending.clear();
                     guard.state = new_state;
                     if new_state == EngineLifecycleState::Crashed {
-                        guard.last_error = Some(
-                            "Engine process exited unexpectedly. In-memory audio cannot be recovered."
+                        let detail = guard.recent_stderr.back().cloned();
+                        guard.last_error = Some(match detail {
+                            Some(last) => format!(
+                                "Engine process exited unexpectedly ({last}). In-memory audio cannot be recovered."
+                            ),
+                            None => "Engine process exited unexpectedly. In-memory audio cannot be recovered."
                                 .to_string(),
-                        );
+                        });
                     }
                 }
                 if let Some(cb) = state_cb.as_ref() {
@@ -521,5 +564,39 @@ mod tests {
     fn rejects_unknown_kind() {
         let raw = r#"{"protocol_version":"1.0.0","kind":"mystery","timestamp_ms":10}"#;
         assert!(parse_ipc_line(raw).is_err());
+    }
+
+    #[test]
+    fn plain_sidecar_filename_matches_platform() {
+        if cfg!(windows) {
+            assert_eq!(plain_sidecar_filename(), "jusyap-engine.exe");
+        } else {
+            assert_eq!(plain_sidecar_filename(), "jusyap-engine");
+        }
+    }
+
+    #[test]
+    fn resolve_sidecar_finds_plain_name_in_resource_dir() {
+        let unique = std::env::temp_dir().join(format!(
+            "jusyap-supervisor-test-{}-{}",
+            std::process::id(),
+            now_ms()
+        ));
+        std::fs::create_dir_all(&unique).expect("create temp dir");
+        let fake_bin = unique.join(plain_sidecar_filename());
+        std::fs::write(&fake_bin, b"").expect("write fake sidecar");
+
+        let resolved = resolve_sidecar_launch(Some(&unique));
+        let _ = std::fs::remove_dir_all(&unique);
+
+        match resolved {
+            SidecarLaunch::Binary(path) => {
+                assert_eq!(
+                    path.file_name().and_then(|n| n.to_str()),
+                    Some(plain_sidecar_filename())
+                );
+            }
+            other => panic!("expected Binary launch, got {other:?}"),
+        }
     }
 }
