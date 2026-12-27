@@ -12,11 +12,13 @@ import {
 import { JusYapLogo } from "./components/BrandMark";
 import { Waveform } from "./components/Waveform";
 import { InteractiveDemo } from "./components/InteractiveDemo";
+import { TransformShowcase } from "./components/TransformShowcase";
 import { FaqAccordion } from "./components/FaqAccordion";
 import { FEATURES, LINKS, USE_CASES } from "./data/content";
 
 const NAV_LINKS = [
   { href: "#product", label: "Product" },
+  { href: "#transform", label: "Transform" },
   { href: "#how-it-works", label: "How it works" },
   { href: "#features", label: "Features" },
   { href: "#faq", label: "FAQ" },
@@ -136,10 +138,20 @@ export function App() {
                   transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
                   className="lg:col-span-7 space-y-7"
                 >
-                  <p className="inline-flex items-center gap-2 rounded-full border border-[#D9CCFF] bg-[#FFFFFF] px-3.5 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#171717]">
-                    <span className="h-2 w-2 rounded-full bg-[#A78BFA]" />
-                    Free for Windows
-                  </p>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <p className="inline-flex items-center gap-2 rounded-full border border-[#D9CCFF] bg-[#FFFFFF] px-3.5 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#171717]">
+                      <span className="h-2 w-2 rounded-full bg-[#A78BFA]" />
+                      Free for Windows
+                    </p>
+                    <a
+                      href="#transform"
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[#D9CCFF]/55 border border-[#A78BFA]/45 px-3.5 py-1 text-[11px] font-semibold text-[#171717] hover:bg-[#D9CCFF] transition-colors"
+                    >
+                      <Sparkles className="h-3 w-3 text-[#7C5CE6]" />
+                      New: Select &amp; transform with voice
+                      <span aria-hidden="true">→</span>
+                    </a>
+                  </div>
 
                   <h1 className="font-display text-[54px] sm:text-[72px] lg:text-[86px] font-bold leading-[0.94] tracking-[-0.05em] text-[#171717]">
                     Your thoughts.
@@ -352,6 +364,53 @@ export function App() {
             </motion.div>
           </section>
 
+          {/* SECTION 5B: Voice-Powered Text Transformation */}
+          <section id="transform" className="border-t border-[#E4E1D7] bg-[#FFFFFF]">
+            <div className="mx-auto max-w-6xl px-6 py-24 md:py-32 space-y-12">
+              <motion.div
+                {...reveal}
+                className="flex flex-col lg:flex-row lg:items-end justify-between gap-6"
+              >
+                <div className="space-y-3 max-w-2xl">
+                  <p className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[#7C5CE6]">
+                    <Sparkles className="h-3.5 w-3.5" />
+                    New · Voice Transform
+                  </p>
+                  <h2 className="font-display text-4xl sm:text-5xl font-bold tracking-[-0.04em] leading-[1.02]">
+                    Already wrote it?
+                    <br />
+                    <span className="text-[#7C5CE6]">Say how to change it.</span>
+                  </h2>
+                  <p className="text-base text-[#666660] max-w-xl">
+                    Select text in any app, press{" "}
+                    <kbd className="rounded-md border border-[#E4E1D7] bg-[#F8F7F2] px-1.5 py-0.5 font-mono text-xs font-semibold text-[#171717]">
+                      Ctrl + Alt + T
+                    </kbd>
+                    , and tell JusYap what you want — shorter, friendlier, bulleted, or
+                    fixed. No copying into another tab.
+                  </p>
+                </div>
+
+                {/* Compact 4-step workflow pill */}
+                <div className="inline-flex flex-wrap items-center gap-2 rounded-2xl border border-[#E4E1D7] bg-[#F8F7F2] px-4 py-3 text-xs font-semibold text-[#171717] self-start lg:self-auto">
+                  <span>Select</span>
+                  <span className="text-[#A78BFA]" aria-hidden="true">→</span>
+                  <span>Speak</span>
+                  <span className="text-[#A78BFA]" aria-hidden="true">→</span>
+                  <span>Review</span>
+                  <span className="text-[#A78BFA]" aria-hidden="true">→</span>
+                  <span className="rounded-full bg-[#D9CCFF] px-2.5 py-0.5 text-[#171717]">
+                    Replace
+                  </span>
+                </div>
+              </motion.div>
+
+              <motion.div {...reveal}>
+                <TransformShowcase />
+              </motion.div>
+            </div>
+          </section>
+
           {/* SECTION 6: Feature Highlights */}
           <section id="features" className="border-t border-[#E4E1D7] bg-[#F0EEE6]/60">
             <div className="mx-auto max-w-6xl px-6 py-24 md:py-28 space-y-14">
@@ -373,9 +432,16 @@ export function App() {
                       feat.span ?? ""
                     }`}
                   >
-                    <span className="font-display text-xs font-bold text-[#858585]">
-                      0{i + 1}
-                    </span>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-display text-xs font-bold text-[#858585]">
+                        0{i + 1}
+                      </span>
+                      {feat.badge ? (
+                        <span className="rounded-full bg-[#D9CCFF]/60 px-2.5 py-0.5 text-[11px] font-semibold text-[#171717]">
+                          {feat.badge}
+                        </span>
+                      ) : null}
+                    </div>
                     <div className="space-y-2">
                       <h3 className="font-display text-2xl font-bold tracking-[-0.03em] text-[#171717]">
                         {feat.title}
@@ -514,6 +580,7 @@ export function App() {
                 <ul className="space-y-2 text-[#666660]">
                   <li><a href="#how-it-works" className="hover:text-[#171717]">How it works</a></li>
                   <li><a href="#product" className="hover:text-[#171717]">Try preview</a></li>
+                  <li><a href="#transform" className="hover:text-[#171717]">Voice Transform</a></li>
                   <li><a href="#features" className="hover:text-[#171717]">Features</a></li>
                   <li><a href="#faq" className="hover:text-[#171717]">FAQ</a></li>
                 </ul>

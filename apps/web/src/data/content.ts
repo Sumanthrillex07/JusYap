@@ -67,9 +67,85 @@ export const DEMO_PRESETS: readonly DemoPreset[] = [
   },
 ];
 
+export interface TransformPreset {
+  id: string;
+  label: string;
+  app: string;
+  context: string;
+  beforeText?: string;
+  original: string;
+  afterText?: string;
+  instruction: string;
+  transformed: string;
+  note: string;
+}
+
+export const TRANSFORM_PRESETS: readonly TransformPreset[] = [
+  {
+    id: "polite",
+    label: "More polite",
+    app: "Gmail",
+    context: "Draft reply",
+    beforeText: "Hi Alex —",
+    original: "I checked the issue. It is not fixed yet. Can you look into it?",
+    afterText: "Thanks!",
+    instruction: "Make this more professional and polite.",
+    transformed:
+      "I’ve reviewed the issue, but it appears to remain unresolved. Could you please take another look when you have a chance?",
+    note: "Softens tone without losing urgency.",
+  },
+  {
+    id: "shorter",
+    label: "Shorter",
+    app: "Slack",
+    context: "#product",
+    original:
+      "I wanted to reach out to you because I was thinking that perhaps we could schedule a meeting sometime next week to discuss the implementation.",
+    instruction: "Make this shorter.",
+    transformed:
+      "Could we schedule a meeting next week to discuss the implementation?",
+    note: "Cuts fluff, keeps the exact ask.",
+  },
+  {
+    id: "bullets",
+    label: "Bullet points",
+    app: "Notion",
+    context: "Sprint notes",
+    beforeText: "This week:",
+    original:
+      "We completed API integration, fixed authentication issues, and deployed the service to staging.",
+    instruction: "Convert this into bullet points.",
+    transformed:
+      "• Completed API integration.\n• Fixed authentication issues.\n• Deployed the service to staging.",
+    note: "Turns dense lines into clean lists.",
+  },
+  {
+    id: "grammar",
+    label: "Fix grammar",
+    app: "Docs",
+    context: "Status note",
+    original: "I has completed the task but there is some issue in testing.",
+    instruction: "Fix grammar without changing the meaning.",
+    transformed:
+      "I have completed the task, but there is an issue with testing.",
+    note: "Fixes mistakes, leaves your voice intact.",
+  },
+  {
+    id: "commit",
+    label: "Git commit",
+    app: "VS Code",
+    context: "Commit message",
+    original: "Added retry logic and fixed api timeout issue.",
+    instruction: "Rewrite this as a clean Git commit message.",
+    transformed: "fix: add retry logic and resolve API timeout issue",
+    note: "Great for quick dev notes & PRs.",
+  },
+];
+
 export const FEATURES: ReadonlyArray<{
   title: string;
   description: string;
+  badge?: string;
   span?: string;
 }> = [
   {
@@ -79,9 +155,15 @@ export const FEATURES: ReadonlyArray<{
     span: "md:col-span-2",
   },
   {
-    title: "Clean, readable text",
+    title: "Select & transform",
+    badge: "New · Ctrl+Alt+T",
     description:
-      "Filler words vanish. Punctuation lands right. Your rough thought becomes a sentence you're proud to send.",
+      "Highlight text you’ve already written, speak how you want it changed, review the rewrite, and swap it in one click.",
+  },
+  {
+    title: "Personal dictionary",
+    description:
+      "Teach JusYap your names, brands, and technical terms once so they always come out spelled your way.",
   },
   {
     title: "Adapts to every app",
@@ -89,15 +171,15 @@ export const FEATURES: ReadonlyArray<{
       "Casual in WhatsApp. Crisp in Gmail. Sharp in VS Code. JusYap automatically switches tone based on where you're typing.",
   },
   {
-    title: "Your voice stays yours",
+    title: "Quick re-paste",
+    badge: "Ctrl+Alt+V",
     description:
-      "Audio lives in memory only and is never saved to disk. No mandatory account, no subscription, and you control your own AI key.",
-    span: "md:col-span-2",
+      "Forgot to click a text box? Your last 10 transcripts stay right on your device, ready to paste with one shortcut.",
   },
   {
-    title: "Less friction, more flow",
+    title: "Your voice stays yours",
     description:
-      "Hit one shortcut from anywhere, say what you mean, and keep moving without breaking your train of thought.",
+      "Audio lives in memory only and is never saved to disk. Transformed text is never logged to history. No mandatory account, no subscription, and you control your own AI key.",
     span: "md:col-span-3",
   },
 ];
@@ -156,6 +238,10 @@ export const FAQS: ReadonlyArray<{ q: string; a: string }> = [
   {
     q: "Does JusYap work across applications?",
     a: "Yes. It works wherever you can paste or type — including Gmail, WhatsApp, Slack, Notion, VS Code, Notepad, and browsers — and automatically remembers which tone fits each app.",
+  },
+  {
+    q: "Can JusYap rewrite text I've already written?",
+    a: "Yes. Select any text in your app, press Ctrl + Alt + T, and speak an instruction — like making it shorter, friendlier, or turning it into bullet points. You always review the result before clicking Replace, and transformed text is never saved to history.",
   },
   {
     q: "Is my voice data stored?",
