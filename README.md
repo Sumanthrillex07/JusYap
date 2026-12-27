@@ -1,6 +1,6 @@
 # JusYap
 
-> **Speak naturally. Write effortlessly.**
+> **Speak naturally. Write effortlessly.** · [**Website**](https://jusyap.vercel.app) · [**Download v0.1.2**](https://github.com/Sumanthrillex07/JusYap/releases/latest)
 
 [![CI](https://github.com/Sumanthrillex07/JusYap/actions/workflows/ci.yml/badge.svg)](https://github.com/Sumanthrillex07/JusYap/actions/workflows/ci.yml)
 [![Release Build](https://github.com/Sumanthrillex07/JusYap/actions/workflows/release.yml/badge.svg)](https://github.com/Sumanthrillex07/JusYap/actions/workflows/release.yml)
