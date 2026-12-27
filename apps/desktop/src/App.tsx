@@ -8,6 +8,7 @@ import {
   type WritingMode,
 } from "@shared/contracts/ipc";
 import { useTheme } from "./hooks/useTheme";
+import { Onboarding } from "./components/Onboarding";
 import {
   desktopApi,
   isTauriRuntime,
@@ -16,6 +17,8 @@ import {
   type AudioDeviceInfo,
   type DetectedAppContext,
   type EngineHealth,
+  type HistoryEntry,
+  type HistoryMode,
   type InsertionBehavior,
   type ModelListResult,
   type SupervisorStatus,
@@ -47,7 +50,7 @@ const NAV_ITEMS: ReadonlyArray<{
   { id: "writing", label: "Writing" },
   { id: "applications", label: "Applications" },
   { id: "appearance", label: "Appearance" },
-  { id: "privacy", label: "Privacy", phase: "P7" },
+  { id: "privacy", label: "Privacy" },
   { id: "about", label: "About" },
 ];
 
@@ -165,6 +168,13 @@ export function App() {
   const [newAppPattern, setNewAppPattern] = useState("");
   const [newAppMode, setNewAppMode] = useState<WritingMode>("smart");
   const [detectedApp, setDetectedApp] = useState<DetectedAppContext | null>(null);
+  const [showOnboarding, setShowOnboarding] = useState(false);
+  const [historyMode, setHistoryMode] = useState<HistoryMode>("off");
+  const [retentionDays, setRetentionDays] = useState(30);
+  const [analyticsOptIn, setAnalyticsOptIn] = useState(false);
+  const [diagnosticLogging, setDiagnosticLogging] = useState(true);
+  const [historyEntries, setHistoryEntries] = useState<HistoryEntry[]>([]);
+  const [historySearch, setHistorySearch] = useState("");
   const [activeOpId, setActiveOpId] = useState<string | null>(null);
   const [shortcutMessage, setShortcutMessage] = useState<string | null>(null);
   const [engineStatus, setEngineStatus] = useState<SupervisorStatus | null>(null);
@@ -475,6 +485,42 @@ export function App() {
     }
   };
 
+  const handleSavePrivacy = async (
+    nextMode = historyMode,
+    nextDays = retentionDays,
+    nextAnalytics = analyticsOptIn,
+    nextLogs = diagnosticLogging,
+  ) => {
+    setHistoryMode(nextMode);
+    setRetentionDays(nextDays);
+    setAnalyticsOptIn(nextAnalytics);
+    setDiagnosticLogging(nextLogs);
+    if (!inTauri) return;
+    try {
+      await desktopApi.setPrivacyPreferences(nextMode, nextDays, nextAnalytics, nextLogs);
+    } catch (err) {
+      setEngineError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleRefreshHistory = async (query = historySearch) => {
+    if (!inTauri) return;
+    try {
+      setHistoryEntries(await desktopApi.listHistory(query));
+    } catch (err) {
+      setEngineError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  if (showOnboarding) {
+    return (
+      <Onboarding
+        onComplete={() => setShowOnboarding(false)}
+        onCancel={() => setShowOnboarding(false)}
+      />
+    );
+  }
+
   const statusBadge = (() => {
     if (!inTauri) {
       return {
@@ -693,6 +739,22 @@ export function App() {
                   />
                   <span>{minimizeToTray ? "On" : "Off"}</span>
                 </label>
+              </section>
+
+              <section className="jy-card p-5 flex items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-sm font-semibold">Guided Setup</h2>
+                  <p className="text-xs text-[var(--jy-text-secondary)]">
+                    Revisit the 10-step onboarding walkthrough anytime.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowOnboarding(true)}
+                  className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] px-3.5 py-1.5 text-xs font-medium cursor-pointer"
+                >
+                  Open Guide
+                </button>
               </section>
             </div>
           )}
@@ -1488,17 +1550,166 @@ export function App() {
           )}
 
           {section === "privacy" && (
-            <section className="jy-card p-5 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-sm font-semibold">Scheduled for P7</h2>
-                <span className="rounded-[var(--jy-radius-pill)] border border-[var(--jy-border)] bg-[var(--jy-bg)] px-2.5 py-0.5 text-[10px] font-medium text-[var(--jy-text-muted)]">
-                  Not wired yet
-                </span>
-              </div>
-              <p className="text-xs text-[var(--jy-text-secondary)]">
-                Controls are intentionally omitted here until their real native or Python backend is implemented. No placeholder buttons or mock data.
-              </p>
-            </section>
+            <div className="space-y-5">
+              <section className="jy-card p-5 space-y-4">
+                <div>
+                  <h2 className="text-sm font-semibold">Local Transcription History</h2>
+                  <p className="text-xs text-[var(--jy-text-secondary)]">
+                    Disabled by default. Stored locally in SQLite only — audio and API keys are never saved.
+                  </p>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2 text-xs">
+                  <label className="block space-y-1.5">
+                    <span className="font-medium text-[var(--jy-text-secondary)]">History mode</span>
+                    <select
+                      value={historyMode}
+                      onChange={(e) =>
+                        void handleSavePrivacy(
+                          e.target.value as HistoryMode,
+                          retentionDays,
+                          analyticsOptIn,
+                          diagnosticLogging,
+                        )
+                      }
+                      className="w-full rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] bg-[var(--jy-bg)] px-3 py-2 text-xs"
+                    >
+                      <option value="off">Off (recommended default)</option>
+                      <option value="basic">Basic (final text + timestamp)</option>
+                      <option value="advanced">Advanced (original + enhanced + metadata)</option>
+                    </select>
+                  </label>
+                  <label className="block space-y-1.5">
+                    <span className="font-medium text-[var(--jy-text-secondary)]">Retention period</span>
+                    <select
+                      value={retentionDays}
+                      onChange={(e) =>
+                        void handleSavePrivacy(
+                          historyMode,
+                          Number(e.target.value),
+                          analyticsOptIn,
+                          diagnosticLogging,
+                        )
+                      }
+                      className="w-full rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] bg-[var(--jy-bg)] px-3 py-2 text-xs"
+                    >
+                      <option value={7}>7 days</option>
+                      <option value={30}>30 days</option>
+                      <option value={90}>90 days</option>
+                      <option value={365}>365 days</option>
+                    </select>
+                  </label>
+                </div>
+
+                {historyMode !== "off" && inTauri ? (
+                  <div className="space-y-2.5 pt-2 border-t border-[var(--jy-border-subtle)] text-xs">
+                    <div className="flex gap-2">
+                      <input
+                        type="search"
+                        placeholder="Search history…"
+                        value={historySearch}
+                        onChange={(e) => setHistorySearch(e.target.value)}
+                        className="flex-1 rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] bg-[var(--jy-bg)] px-3 py-1.5 text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void handleRefreshHistory(historySearch)}
+                        className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] px-3 py-1.5 text-xs font-medium cursor-pointer"
+                      >
+                        Search
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void desktopApi.clearHistory().then(() => setHistoryEntries([]));
+                        }}
+                        className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-status-error)]/40 px-3 py-1.5 text-xs text-[var(--jy-status-error)] cursor-pointer"
+                      >
+                        Clear All
+                      </button>
+                    </div>
+                    {historyEntries.length > 0 ? (
+                      <ul className="divide-y divide-[var(--jy-border-subtle)]">
+                        {historyEntries.map((entry) => (
+                          <li key={entry.id} className="py-2 flex items-start justify-between gap-3">
+                            <p className="text-xs text-[var(--jy-text-primary)]">{entry.final_text}</p>
+                            <div className="flex gap-2 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => void navigator.clipboard?.writeText(entry.final_text)}
+                                className="text-[11px] text-[var(--jy-text-secondary)] hover:underline cursor-pointer"
+                              >
+                                Copy
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void desktopApi
+                                    .deleteHistoryEntry(entry.id)
+                                    .then(() => handleRefreshHistory(historySearch))
+                                }
+                                className="text-[11px] text-[var(--jy-status-error)] hover:underline cursor-pointer"
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-[11px] text-[var(--jy-text-muted)]">No history entries yet.</p>
+                    )}
+                  </div>
+                ) : null}
+              </section>
+
+              <section className="jy-card p-5 space-y-3 text-xs">
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <h2 className="text-sm font-semibold">Opt-in Analytics</h2>
+                    <p className="text-[var(--jy-text-secondary)]">
+                      Off by default. Never collects audio, transcripts, or API keys.
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    aria-label="Opt-in analytics"
+                    checked={analyticsOptIn}
+                    onChange={(e) =>
+                      void handleSavePrivacy(
+                        historyMode,
+                        retentionDays,
+                        e.target.checked,
+                        diagnosticLogging,
+                      )
+                    }
+                    className="h-4 w-4 accent-[var(--jy-accent-dark)]"
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-4 pt-3 border-t border-[var(--jy-border-subtle)]">
+                  <div>
+                    <h2 className="text-sm font-semibold">Local Diagnostic Logs</h2>
+                    <p className="text-[var(--jy-text-secondary)]">
+                      Written locally to stderr only — scrubbed of secrets, audio, and transcripts.
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    aria-label="Local diagnostic logs"
+                    checked={diagnosticLogging}
+                    onChange={(e) =>
+                      void handleSavePrivacy(
+                        historyMode,
+                        retentionDays,
+                        analyticsOptIn,
+                        e.target.checked,
+                      )
+                    }
+                    className="h-4 w-4 accent-[var(--jy-accent-dark)]"
+                  />
+                </div>
+              </section>
+            </div>
           )}
         </div>
       </main>

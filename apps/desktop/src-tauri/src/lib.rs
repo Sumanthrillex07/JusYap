@@ -13,6 +13,7 @@ pub mod insertion;
 pub mod ipc;
 pub mod shortcuts;
 pub mod state;
+pub mod storage;
 pub mod tray;
 pub mod widget;
 
@@ -287,6 +288,60 @@ fn set_app_mappings(
 }
 
 #[tauri::command]
+fn set_privacy_preferences(
+    state: State<'_, AppState>,
+    history_mode: storage::HistoryMode,
+    retention_days: u32,
+    analytics_opt_in: bool,
+    diagnostic_logging: bool,
+) -> Result<(), String> {
+    if let Ok(mut m) = state.history_mode.lock() {
+        *m = history_mode;
+    }
+    if let Ok(mut r) = state.history_retention_days.lock() {
+        *r = retention_days.max(1);
+    }
+    if let Ok(mut a) = state.analytics_opt_in.lock() {
+        *a = analytics_opt_in;
+    }
+    if let Ok(mut d) = state.diagnostic_logging.lock() {
+        *d = diagnostic_logging;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn list_history(
+    state: State<'_, AppState>,
+    search: Option<String>,
+    app_filter: Option<String>,
+) -> Result<Vec<storage::HistoryEntry>, String> {
+    let guard = state.history_store.lock().map_err(|_| "history lock poisoned".to_string())?;
+    let Some(store) = guard.as_ref() else {
+        return Ok(Vec::new());
+    };
+    store.list(search.as_deref(), app_filter.as_deref(), 200)
+}
+
+#[tauri::command]
+fn delete_history_entry(state: State<'_, AppState>, id: i64) -> Result<bool, String> {
+    let guard = state.history_store.lock().map_err(|_| "history lock poisoned".to_string())?;
+    let Some(store) = guard.as_ref() else {
+        return Ok(false);
+    };
+    store.delete(id)
+}
+
+#[tauri::command]
+fn clear_history(state: State<'_, AppState>) -> Result<(), String> {
+    let guard = state.history_store.lock().map_err(|_| "history lock poisoned".to_string())?;
+    let Some(store) = guard.as_ref() else {
+        return Ok(());
+    };
+    store.clear_all()
+}
+
+#[tauri::command]
 fn set_enhancement_preferences(
     state: State<'_, AppState>,
     enabled: bool,
@@ -319,6 +374,23 @@ pub fn run() {
 
             let state = app.state::<AppState>();
 
+            // Open local SQLite database for optional history (off by default).
+            if let Ok(app_data) = handle.path().app_data_dir() {
+                let db_path = app_data.join("jusyap.sqlite3");
+                if let Ok(store) = storage::HistoryStore::open_path(&db_path) {
+                    let retention_days = state.history_retention_days.lock().map(|d| *d).unwrap_or(30);
+                    let now_ms = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_millis() as i64;
+                    let cutoff = now_ms - (retention_days as i64) * 86_400_000;
+                    let _ = store.prune_older_than(cutoff);
+                    if let Ok(mut guard) = state.history_store.lock() {
+                        *guard = Some(store);
+                    }
+                }
+            }
+
             // Forward engine IPC events to frontend webviews and handle insertion requests.
             let emit_handle = handle.clone();
             state.supervisor.set_event_callback(Arc::new(move |ev| {
@@ -344,9 +416,41 @@ pub fn run() {
                 if ev.event == "insertion.request" {
                     if let Some(text) = ev.payload.get("text").and_then(|v| v.as_str()) {
                         let text_owned = text.to_string();
+                        let original_owned = ev
+                            .payload
+                            .get("original_text")
+                            .and_then(|v| v.as_str())
+                            .map(|s| s.to_string());
+                        let mode_owned = ev
+                            .payload
+                            .get("writing_mode")
+                            .and_then(|v| v.as_str())
+                            .map(|s| s.to_string());
                         let op_id = ev.operation_id.clone();
                         let ins_handle = emit_handle.clone();
                         std::thread::spawn(move || {
+                            if let Some(s) = ins_handle.try_state::<AppState>() {
+                                let h_mode = s.history_mode.lock().map(|m| *m).unwrap_or(storage::HistoryMode::Off);
+                                if h_mode != storage::HistoryMode::Off {
+                                    let now_ms = std::time::SystemTime::now()
+                                        .duration_since(std::time::UNIX_EPOCH)
+                                        .unwrap_or_default()
+                                        .as_millis() as i64;
+                                    if let Ok(guard) = s.history_store.lock() {
+                                        if let Some(store) = guard.as_ref() {
+                                            let _ = store.record(
+                                                h_mode,
+                                                &text_owned,
+                                                original_owned.as_deref(),
+                                                mode_owned.as_deref(),
+                                                None,
+                                                None,
+                                                now_ms,
+                                            );
+                                        }
+                                    }
+                                }
+                            }
                             let behavior = ins_handle
                                 .state::<AppState>()
                                 .insertion_behavior
@@ -463,7 +567,11 @@ pub fn run() {
             show_widget,
             hide_widget,
             get_active_app_context,
-            set_app_mappings
+            set_app_mappings,
+            set_privacy_preferences,
+            list_history,
+            delete_history_entry,
+            clear_history
         ])
         .build(tauri::generate_context!())
         .expect("error while building JusYap desktop application");

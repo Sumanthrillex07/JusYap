@@ -23,6 +23,18 @@ export interface DetectedAppContext {
   is_browser: boolean;
 }
 
+export type HistoryMode = "off" | "basic" | "advanced";
+
+export interface HistoryEntry {
+  id: number;
+  original_text: string | null;
+  final_text: string;
+  writing_mode: string | null;
+  app_name: string | null;
+  provider_id: string | null;
+  created_at_ms: number;
+}
+
 export interface WidgetPreferences {
   position: WidgetPosition;
   size: WidgetSize;
@@ -118,6 +130,10 @@ export interface SettingsSnapshot {
   shortcut: ShortcutConfig;
   widget: WidgetPreferences;
   app_mappings: AppModeMapping[];
+  history_mode: HistoryMode;
+  history_retention_days: number;
+  analytics_opt_in: boolean;
+  diagnostic_logging: boolean;
   active_operation_id: string | null;
   engine: SupervisorStatus;
 }
@@ -225,4 +241,24 @@ export const desktopApi = {
   getActiveAppContext: () => invokeCommand<DetectedAppContext>("get_active_app_context"),
   setAppMappings: (mappings: AppModeMapping[]) =>
     invokeCommand<AppModeMapping[]>("set_app_mappings", { mappings }),
+  setPrivacyPreferences: (
+    historyMode: HistoryMode,
+    retentionDays: number,
+    analyticsOptIn: boolean,
+    diagnosticLogging: boolean,
+  ) =>
+    invokeCommand<void>("set_privacy_preferences", {
+      historyMode,
+      retentionDays,
+      analyticsOptIn,
+      diagnosticLogging,
+    }),
+  listHistory: (search?: string, appFilter?: string) =>
+    invokeCommand<HistoryEntry[]>("list_history", {
+      search: search ?? null,
+      appFilter: appFilter ?? null,
+    }),
+  deleteHistoryEntry: (id: number) =>
+    invokeCommand<boolean>("delete_history_entry", { id }),
+  clearHistory: () => invokeCommand<void>("clear_history"),
 };

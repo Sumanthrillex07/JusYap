@@ -96,9 +96,17 @@ describe("JusYap Phase 1 Settings Shell", () => {
     expect(screen.getByLabelText("Writing mode for Obsidian")).toBeInTheDocument();
   });
 
-  it("shows honest non-wired status on upcoming phase sections", () => {
+  it("defaults history and analytics to off in Privacy settings", () => {
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: /Privacy/i }));
-    expect(screen.getByText(/Not wired yet/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Privacy" }));
+    expect(screen.getByLabelText("History mode")).toHaveValue("off");
+    expect(screen.getByLabelText("Opt-in analytics")).not.toBeChecked();
+  });
+
+  it("opens the 10-step guided onboarding flow from General settings", () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Open Guide" }));
+    expect(screen.getByText("Welcome to JusYap")).toBeInTheDocument();
+    expect(screen.getByText("Step 1 of 10")).toBeInTheDocument();
   });
 });

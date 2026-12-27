@@ -3,6 +3,7 @@
 use crate::context::mapping::{default_mappings, AppModeMapping};
 use crate::insertion::InsertionBehavior;
 use crate::ipc::supervisor::{EngineSupervisor, SupervisorStatus};
+use crate::storage::{HistoryMode, HistoryStore};
 use crate::widget::WidgetPreferences;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -43,6 +44,10 @@ pub struct SettingsSnapshot {
     pub shortcut: ShortcutConfig,
     pub widget: WidgetPreferences,
     pub app_mappings: Vec<AppModeMapping>,
+    pub history_mode: HistoryMode,
+    pub history_retention_days: u32,
+    pub analytics_opt_in: bool,
+    pub diagnostic_logging: bool,
     pub active_operation_id: Option<String>,
     pub engine: SupervisorStatus,
 }
@@ -62,6 +67,11 @@ pub struct AppState {
     pub shortcut: Mutex<ShortcutConfig>,
     pub widget: Mutex<WidgetPreferences>,
     pub app_mappings: Mutex<Vec<AppModeMapping>>,
+    pub history_mode: Mutex<HistoryMode>,
+    pub history_retention_days: Mutex<u32>,
+    pub analytics_opt_in: Mutex<bool>,
+    pub diagnostic_logging: Mutex<bool>,
+    pub history_store: Mutex<Option<HistoryStore>>,
     pub active_operation_id: Mutex<Option<String>>,
     next_op_id: AtomicU64,
 }
@@ -86,6 +96,11 @@ impl AppState {
             }),
             widget: Mutex::new(WidgetPreferences::default()),
             app_mappings: Mutex::new(default_mappings()),
+            history_mode: Mutex::new(HistoryMode::Off),
+            history_retention_days: Mutex::new(30),
+            analytics_opt_in: Mutex::new(false),
+            diagnostic_logging: Mutex::new(true),
+            history_store: Mutex::new(None),
             active_operation_id: Mutex::new(None),
             next_op_id: AtomicU64::new(1),
         }
@@ -149,6 +164,10 @@ impl AppState {
                 .lock()
                 .map(|m| m.clone())
                 .unwrap_or_else(|_| default_mappings()),
+            history_mode: self.history_mode.lock().map(|m| *m).unwrap_or(HistoryMode::Off),
+            history_retention_days: self.history_retention_days.lock().map(|d| *d).unwrap_or(30),
+            analytics_opt_in: self.analytics_opt_in.lock().map(|a| *a).unwrap_or(false),
+            diagnostic_logging: self.diagnostic_logging.lock().map(|d| *d).unwrap_or(true),
             active_operation_id: self.active_operation_id.lock().ok().and_then(|v| v.clone()),
             engine: self.supervisor.status(),
         }
