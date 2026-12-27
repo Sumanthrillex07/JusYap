@@ -789,7 +789,9 @@ pub fn run() {
                     std::thread::spawn(move || {
                         let _ = transform::run_transform_ai(&t_handle, transcript);
                     });
-                    let _ = emit_handle.emit("ipc://event", ev);
+                    // Route transform events strictly to the transform window so the bottom
+                    // dictation pill never pops up or gets stuck on "Refining…".
+                    let _ = emit_handle.emit_to("transform", "ipc://event", ev);
                     return;
                 }
                 if ev.event == "engine.error" && is_transform_op {
@@ -806,7 +808,7 @@ pub fn run() {
                             transform::emit_transform_state(&emit_handle, &guard);
                         }
                     }
-                    let _ = emit_handle.emit("ipc://event", ev);
+                    let _ = emit_handle.emit_to("transform", "ipc://event", ev);
                     return;
                 }
                 if matches!(
@@ -948,7 +950,11 @@ pub fn run() {
                         });
                     }
                 }
-                let _ = emit_handle.emit("ipc://event", ev);
+                if is_transform_op {
+                    let _ = emit_handle.emit_to("transform", "ipc://event", ev);
+                } else {
+                    let _ = emit_handle.emit("ipc://event", ev);
+                }
             }));
 
             // Sync engine lifecycle state changes to both tray and frontend.

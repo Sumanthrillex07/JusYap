@@ -349,21 +349,31 @@ pub fn start_instruction_recording(app: &AppHandle) -> Result<String, String> {
         }
     }
 
-    state
-        .supervisor
-        .request("recording.start", params, Duration::from_secs(10))
-        .map_err(|e| e.to_string())?;
-
-    if let Ok(mut active) = state.active_operation_id.lock() {
-        *active = Some(op_id.clone());
-    }
-
+    // Record op_id BEFORE calling `recording.start` so the `recording.started` event
+    // emitted by Python during the request is immediately recognized as a transform op
+    // (never triggering the bottom dictation pill).
     update_session(app, |s| {
         s.phase = TransformPhase::RecordingInstruction;
         s.operation_id = Some(op_id.clone());
         s.error = None;
         s.message = None;
     });
+
+    if let Err(err) = state
+        .supervisor
+        .request("recording.start", params, Duration::from_secs(10))
+    {
+        update_session(app, |s| {
+            s.phase = TransformPhase::SelectionCaptured;
+            s.operation_id = None;
+            s.error = Some(err.to_string());
+        });
+        return Err(err.to_string());
+    }
+
+    if let Ok(mut active) = state.active_operation_id.lock() {
+        *active = Some(op_id.clone());
+    }
 
     Ok(op_id)
 }
