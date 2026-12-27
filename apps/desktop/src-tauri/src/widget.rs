@@ -61,6 +61,30 @@ pub fn dimensions_for(size: WidgetSize) -> (f64, f64) {
 }
 
 #[cfg(target_os = "windows")]
+fn disable_window_border_and_shadow(hwnd: windows_sys::Win32::Foundation::HWND) {
+    use windows_sys::Win32::Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE,
+        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
+    };
+    unsafe {
+        let no_round: u32 = DWMWCP_DONOTROUND as u32;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+            (&no_round as *const u32).cast(),
+            std::mem::size_of::<u32>() as u32,
+        );
+        let no_border: u32 = DWMWA_COLOR_NONE;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_BORDER_COLOR as u32,
+            (&no_border as *const u32).cast(),
+            std::mem::size_of::<u32>() as u32,
+        );
+    }
+}
+
+#[cfg(target_os = "windows")]
 fn ensure_no_activate_style(hwnd: windows_sys::Win32::Foundation::HWND) {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
@@ -135,7 +159,9 @@ pub fn show_and_position_widget_for(
 
         if let Ok(hwnd_wrap) = win.hwnd() {
             let hwnd = hwnd_wrap.0 as windows_sys::Win32::Foundation::HWND;
+            let _ = win.set_shadow(false);
             ensure_no_activate_style(hwnd);
+            disable_window_border_and_shadow(hwnd);
 
             let scale = win.scale_factor().unwrap_or(1.0);
             let pw = (w * scale).round() as i32;
@@ -201,6 +227,47 @@ pub fn show_and_position_widget(app: &AppHandle, prefs: &WidgetPreferences) {
 
 pub fn hide_widget(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("widget") {
+        #[cfg(target_os = "windows")]
+        {
+            use windows_sys::Win32::UI::WindowsAndMessaging::{
+                SetWindowPos, ShowWindow, HWND_NOTOPMOST, SWP_HIDEWINDOW, SWP_NOACTIVATE,
+                SWP_NOMOVE, SWP_NOSIZE, SW_HIDE,
+            };
+            if let Ok(hwnd_wrap) = win.hwnd() {
+                let hwnd = hwnd_wrap.0 as windows_sys::Win32::Foundation::HWND;
+                unsafe {
+                    SetWindowPos(
+                        hwnd,
+                        HWND_NOTOPMOST,
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_HIDEWINDOW,
+                    );
+                    ShowWindow(hwnd, SW_HIDE);
+                }
+            }
+        }
         let _ = win.hide();
     }
+}
+
+/// Schedule a Rust-side safety hide so the native floating window can never stay stuck
+/// on screen if WebView2 throttles JS timers after completion or cancellation.
+pub fn schedule_hide_widget(app: AppHandle, delay_ms: u64) {
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+        let still_active = app
+            .try_state::<crate::state::AppState>()
+            .and_then(|s| s.active_operation_id.lock().ok().map(|v| v.is_some()))
+            .unwrap_or(false);
+        if still_active {
+            return;
+        }
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            hide_widget(&handle);
+        });
+    });
 }

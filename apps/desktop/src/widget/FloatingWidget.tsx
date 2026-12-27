@@ -83,74 +83,76 @@ export function FloatingWidget({
             : "var(--jy-accent-dark)";
 
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      data-widget-state={state}
-      data-animation-level={reducedMotion ? "none" : animationLevel}
-      style={{
-        opacity: Math.max(0.75, Math.min(1, transparency)),
-        boxShadow: "var(--jy-shadow-widget)",
-      }}
-      className="flex flex-col justify-center gap-1.5 w-full h-full rounded-[var(--jy-radius-lg)] border border-[var(--jy-border)] bg-[var(--jy-surface)] px-4 py-2.5 text-[var(--jy-text-primary)] select-none"
-    >
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <span
-            aria-hidden="true"
-            style={{ backgroundColor: dotColor }}
-            className="h-2.5 w-2.5 rounded-full shrink-0"
-          />
-          {state === "recording" || state === "recording_live" ? (
-            <RealWaveform
-              samples={levels}
-              style={waveformStyle}
-              animationLevel={animationLevel}
-              reducedMotion={reducedMotion}
+    <div className="w-full h-full p-1 bg-transparent">
+      <div
+        role="status"
+        aria-live="polite"
+        data-widget-state={state}
+        data-animation-level={reducedMotion ? "none" : animationLevel}
+        style={{
+          opacity: Math.max(0.75, Math.min(1, transparency)),
+          boxShadow: "0 4px 14px -4px rgba(23, 23, 23, 0.16)",
+        }}
+        className="flex flex-col justify-center gap-1.5 w-full h-full rounded-[var(--jy-radius-lg)] border border-[var(--jy-border)] bg-[var(--jy-surface)] px-4 py-2 text-[var(--jy-text-primary)] select-none"
+      >
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              aria-hidden="true"
+              style={{ backgroundColor: dotColor }}
+              className="h-2.5 w-2.5 rounded-full shrink-0"
             />
-          ) : null}
-          <span className="text-xs font-medium truncate">{label}</span>
+            {state === "recording" || state === "recording_live" ? (
+              <RealWaveform
+                samples={levels}
+                style={waveformStyle}
+                animationLevel={animationLevel}
+                reducedMotion={reducedMotion}
+              />
+            ) : null}
+            <span className="text-xs font-medium truncate">{label}</span>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="rounded-[var(--jy-radius-pill)] border border-[var(--jy-border-subtle)] bg-[var(--jy-secondary)]/65 px-2 py-0.5 text-[10px] font-medium capitalize text-[var(--jy-text-secondary)]">
+              {writingMode}
+            </span>
+            {(state === "recording" || state === "recording_live") && onStop ? (
+              <button
+                type="button"
+                onClick={onStop}
+                aria-label="Stop recording"
+                className="rounded-[var(--jy-radius-pill)] bg-[var(--jy-text-primary)] text-[var(--jy-surface)] px-2.5 py-0.5 text-[10px] font-medium cursor-pointer"
+              >
+                Stop
+              </button>
+            ) : null}
+            {(state === "recording" || state === "recording_live" || state === "processing") && onCancel ? (
+              <button
+                type="button"
+                onClick={onCancel}
+                aria-label="Cancel operation"
+                className="rounded-[var(--jy-radius-pill)] border border-[var(--jy-border)] px-2 py-0.5 text-[10px] text-[var(--jy-text-secondary)] cursor-pointer"
+              >
+                Cancel
+              </button>
+            ) : null}
+            {state === "error" && preservedText && onCopyPreserved ? (
+              <button
+                type="button"
+                onClick={() => onCopyPreserved(preservedText)}
+                className="rounded-[var(--jy-radius-pill)] bg-[var(--jy-text-primary)] text-[var(--jy-surface)] px-2.5 py-0.5 text-[10px] font-medium cursor-pointer"
+              >
+                Copy
+              </button>
+            ) : null}
+          </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <span className="rounded-[var(--jy-radius-pill)] border border-[var(--jy-border-subtle)] bg-[var(--jy-secondary)]/65 px-2 py-0.5 text-[10px] font-medium capitalize text-[var(--jy-text-secondary)]">
-            {writingMode}
-          </span>
-          {(state === "recording" || state === "recording_live") && onStop ? (
-            <button
-              type="button"
-              onClick={onStop}
-              aria-label="Stop recording"
-              className="rounded-[var(--jy-radius-pill)] bg-[var(--jy-text-primary)] text-[var(--jy-surface)] px-2.5 py-0.5 text-[10px] font-medium cursor-pointer"
-            >
-              Stop
-            </button>
-          ) : null}
-          {(state === "recording" || state === "recording_live" || state === "processing") && onCancel ? (
-            <button
-              type="button"
-              onClick={onCancel}
-              aria-label="Cancel operation"
-              className="rounded-[var(--jy-radius-pill)] border border-[var(--jy-border)] px-2 py-0.5 text-[10px] text-[var(--jy-text-secondary)] cursor-pointer"
-            >
-              Cancel
-            </button>
-          ) : null}
-          {state === "error" && preservedText && onCopyPreserved ? (
-            <button
-              type="button"
-              onClick={() => onCopyPreserved(preservedText)}
-              className="rounded-[var(--jy-radius-pill)] bg-[var(--jy-text-primary)] text-[var(--jy-surface)] px-2.5 py-0.5 text-[10px] font-medium cursor-pointer"
-            >
-              Copy
-            </button>
-          ) : null}
-        </div>
+        {state === "recording_live" && liveTranscript ? (
+          <p className="text-[11px] text-[var(--jy-text-secondary)] truncate">{liveTranscript}</p>
+        ) : null}
       </div>
-
-      {state === "recording_live" && liveTranscript ? (
-        <p className="text-[11px] text-[var(--jy-text-secondary)] truncate">{liveTranscript}</p>
-      ) : null}
     </div>
   );
 }

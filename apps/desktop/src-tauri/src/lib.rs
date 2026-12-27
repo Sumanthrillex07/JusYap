@@ -530,6 +530,12 @@ pub fn run() {
                                     targets.remove(op_id);
                                 }
                             }
+                            let hide_delay = if ev.event == "operation.cancelled" {
+                                1050
+                            } else {
+                                3700
+                            };
+                            widget::schedule_hide_widget(emit_handle.clone(), hide_delay);
                         }
                     }
                 }
@@ -595,6 +601,8 @@ pub fn run() {
                             let inserter = ClipboardTextInserter::new();
                             match inserter.insert_into(&text_owned, behavior, target_hwnd) {
                                 Ok(outcome) => {
+                                    let is_clipboard_only =
+                                        outcome.strategy == insertion::InsertionStrategy::ClipboardOnly;
                                     let _ = ins_handle.emit(
                                         "insertion://result",
                                         serde_json::json!({
@@ -604,6 +612,10 @@ pub fn run() {
                                             "message": outcome.message,
                                             "text": text_owned
                                         }),
+                                    );
+                                    widget::schedule_hide_widget(
+                                        ins_handle.clone(),
+                                        if is_clipboard_only { 2800 } else { 1650 },
                                     );
                                 }
                                 Err(err) => {

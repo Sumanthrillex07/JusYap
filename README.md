@@ -1,6 +1,6 @@
 # JusYap
 
-> **Speak naturally. Write effortlessly.** · [**Website**](https://jusyap.vercel.app) · [**Download v0.1.6**](https://github.com/Sumanthrillex07/JusYap/releases/latest)
+> **Speak naturally. Write effortlessly.** · [**Website**](https://jusyap.vercel.app) · [**Download v0.1.7**](https://github.com/Sumanthrillex07/JusYap/releases/latest)
 
 [![CI](https://github.com/Sumanthrillex07/JusYap/actions/workflows/ci.yml/badge.svg)](https://github.com/Sumanthrillex07/JusYap/actions/workflows/ci.yml)
 [![Release Build](https://github.com/Sumanthrillex07/JusYap/actions/workflows/release.yml/badge.svg)](https://github.com/Sumanthrillex07/JusYap/actions/workflows/release.yml)
@@ -12,12 +12,12 @@
 
 ## Download
 
-Grab the latest installers from [**GitHub Releases (`v0.1.6`)**](https://github.com/Sumanthrillex07/JusYap/releases/latest):
+Grab the latest installers from [**GitHub Releases (`v0.1.7`)**](https://github.com/Sumanthrillex07/JusYap/releases/latest):
 
 | Platform | Installer | Notes |
 |---|---|---|
-| **Windows x64** | `JusYap_0.1.6_x64-setup.exe` *(NSIS)* · `JusYap_0.1.6_x64_en-US.msi` *(MSI)* | Standalone bundle — no Python required. Windows SmartScreen may warn on unsigned v0.1.x builds (*More info → Run anyway*). |
-| **macOS Apple Silicon (ARM64)** | `JusYap_0.1.6_aarch64.dmg` | Standalone bundle — unsigned v0.1.x builds require right-click → *Open* the first time, plus Microphone & Accessibility permissions. |
+| **Windows x64** | `JusYap_0.1.7_x64-setup.exe` *(NSIS)* · `JusYap_0.1.7_x64_en-US.msi` *(MSI)* | Standalone bundle — no Python required. Windows SmartScreen may warn on unsigned v0.1.x builds (*More info → Run anyway*). |
+| **macOS Apple Silicon (ARM64)** | `JusYap_0.1.7_aarch64.dmg` | Standalone bundle — unsigned v0.1.x builds require right-click → *Open* the first time, plus Microphone & Accessibility permissions. |
 
 ---
 
@@ -130,7 +130,7 @@ See [Development Guide](docs/DEVELOPMENT.md) and [Build & Release](docs/BUILD_AN
 - [x] **Phase 5:** Signature floating desktop widget (`widget.html`), 10 states, real RMS waveform, multi-monitor positioning
 - [x] **Phase 6:** Native `ApplicationContextProvider` (Windows Win32 + macOS `osascript`), browser title matching, editable app-to-mode mappings
 - [x] **Phase 7:** Complete 10-section Settings UI, 10-screen Onboarding, local SQLite history (off by default)
-- [x] **Phase 8:** Cross-platform CI & Release installers (Windows x64 `.exe`/`.msi` + macOS ARM64 `.dmg`), UTF-8 multilingual stdio, cloud-default `v0.1.6`
+- [x] **Phase 8:** Cross-platform CI & Release installers (Windows x64 `.exe`/`.msi` + macOS ARM64 `.dmg`), UTF-8 multilingual stdio, cloud-default `v0.1.7`
 
 ---
 
