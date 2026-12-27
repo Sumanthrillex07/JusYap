@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import {
   DEFAULT_APP_WRITING_MODES,
   IPC_PROTOCOL_VERSION,
@@ -231,6 +232,49 @@ export function App() {
   useEffect(() => {
     void loadDesktopState();
   }, [loadDesktopState]);
+
+  useEffect(() => {
+    if (!inTauri) return;
+    const unlisteners: Array<() => void> = [];
+    void listen<{ event: string; payload: Record<string, unknown> }>(
+      "ipc://event",
+      ({ payload: ev }) => {
+        if (ev.event === "engine.error") {
+          setEngineError(String(ev.payload.message ?? "Engine error"));
+          setActiveOpId(null);
+        } else if (ev.event === "model.download.progress") {
+          const status = String(ev.payload.status ?? "");
+          const modelId = String(ev.payload.model_id ?? "");
+          const pct = Number(ev.payload.percent ?? 0);
+          if (status === "completed") {
+            setSttMessage(`Downloaded '${modelId}'. Click "Use Model" to activate it.`);
+            void handleRefreshModels();
+          } else if (status === "failed") {
+            setSttMessage(`Download failed for '${modelId}'.`);
+          } else if (status === "cancelled") {
+            setSttMessage(`Download cancelled for '${modelId}'.`);
+          } else {
+            setSttMessage(`Downloading '${modelId}' (${Math.round(pct)}%)…`);
+          }
+        } else if (ev.event === "recording.stopped") {
+          setActiveOpId(null);
+        } else if (ev.event === "transcription.completed") {
+          const text = String(ev.payload.transcript ?? "");
+          if (text) {
+            setEngineError(null);
+          }
+        }
+      },
+    ).then((fn) => unlisteners.push(fn));
+
+    void listen<string>("recording://error", ({ payload }) => {
+      setEngineError(payload);
+    }).then((fn) => unlisteners.push(fn));
+
+    return () => {
+      unlisteners.forEach((fn) => fn());
+    };
+  }, [inTauri]);
 
   const handleRefreshHealth = async () => {
     if (!inTauri) return;
@@ -824,6 +868,14 @@ export function App() {
                     </p>
                   )}
                 </div>
+                {engineError ? (
+                  <p
+                    role="alert"
+                    className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-status-error)]/35 bg-[var(--jy-status-error)]/10 px-3 py-2 text-xs text-[var(--jy-status-error)]"
+                  >
+                    {engineError}
+                  </p>
+                ) : null}
               </section>
 
               <section className="jy-card p-5 space-y-3">
@@ -876,6 +928,19 @@ export function App() {
                   className="w-full rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] bg-[var(--jy-bg)] px-3 py-2 font-code text-xs"
                 />
               </label>
+
+              <div className="flex flex-wrap gap-1.5">
+                {["Control+Alt+Space", "Control+Shift+D", "Control+Shift+Space"].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setShortcutAccel(preset)}
+                    className="rounded-[var(--jy-radius-pill)] border border-[var(--jy-border-subtle)] bg-[var(--jy-bg)] px-2.5 py-0.5 font-code text-[11px] text-[var(--jy-text-secondary)] hover:border-[var(--jy-border)] cursor-pointer"
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
 
               <fieldset className="space-y-2">
                 <legend className="text-xs font-medium text-[var(--jy-text-secondary)]">
@@ -1062,13 +1127,30 @@ export function App() {
                         </div>
                         <div className="flex items-center gap-2">
                           {m.installed ? (
-                            <button
-                              type="button"
-                              onClick={() => void handleDeleteModel(m.model_id)}
-                              className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-status-error)]/40 px-3 py-1 text-[11px] text-[var(--jy-status-error)] cursor-pointer"
-                            >
-                              Delete
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSttMessage(`Loading '${m.model_id}'…`);
+                                  void desktopApi
+                                    .loadModel(m.model_id)
+                                    .then(() => setSttMessage(`Active model: '${m.model_id}'.`))
+                                    .catch((err) =>
+                                      setSttMessage(err instanceof Error ? err.message : String(err)),
+                                    );
+                                }}
+                                className="rounded-[var(--jy-radius-sm)] bg-[var(--jy-text-primary)] text-[var(--jy-surface)] px-3 py-1 text-[11px] font-medium cursor-pointer"
+                              >
+                                Use Model
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleDeleteModel(m.model_id)}
+                                className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-status-error)]/40 px-3 py-1 text-[11px] text-[var(--jy-status-error)] cursor-pointer"
+                              >
+                                Delete
+                              </button>
+                            </>
                           ) : (
                             <button
                               type="button"

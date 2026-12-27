@@ -212,6 +212,20 @@ fn delete_model(
 }
 
 #[tauri::command]
+fn load_model(
+    state: State<'_, AppState>,
+    model_id: String,
+) -> Result<BTreeMap<String, serde_json::Value>, String> {
+    let mut params = BTreeMap::new();
+    params.insert("model_id".to_string(), serde_json::Value::String(model_id));
+    params.insert("allow_download".to_string(), serde_json::Value::Bool(false));
+    state
+        .supervisor
+        .request("model.load", params, Duration::from_secs(30))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn test_transcription_provider(
     state: State<'_, AppState>,
     provider_id: String,
@@ -558,6 +572,7 @@ pub fn run() {
             download_model,
             cancel_model_download,
             delete_model,
+            load_model,
             test_transcription_provider,
             set_provider_api_key,
             has_provider_api_key,

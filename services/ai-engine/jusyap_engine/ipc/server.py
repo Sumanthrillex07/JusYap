@@ -807,18 +807,27 @@ class EngineServer:
         except TranscriptionCancelledError:
             logger.info("Transcription cancelled for operation '%s'", op_id)
         except Exception as exc:
-            logger.exception("Transcription failed for operation '%s'", op_id)
-            code = (
-                ErrorCode.MODEL_NOT_INSTALLED.value
-                if "LocalEntryNotFoundError" in type(exc).__name__
+            is_missing_model = (
+                "LocalEntryNotFoundError" in type(exc).__name__
+                or "cannot find an appropriate cached snapshot" in str(exc).lower()
                 or "not found" in str(exc).lower()
-                else ErrorCode.TRANSCRIPTION_FAILED.value
             )
+            if is_missing_model:
+                logger.warning("Model '%s' not installed for operation '%s'", self._stt.model_id, op_id)
+                code = ErrorCode.MODEL_NOT_INSTALLED.value
+                msg = (
+                    f"Local model '{self._stt.model_id}' is not downloaded yet. "
+                    "Open Settings → Transcription to download a model first."
+                )
+            else:
+                logger.exception("Transcription failed for operation '%s'", op_id)
+                code = ErrorCode.TRANSCRIPTION_FAILED.value
+                msg = str(exc)
             self.emit_event(
                 EventName.ENGINE_ERROR,
                 {
                     "code": code,
-                    "message": str(exc),
+                    "message": msg,
                     "recoverable": True,
                 },
                 operation_id=op_id,

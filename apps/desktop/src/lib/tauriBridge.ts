@@ -214,6 +214,8 @@ export const desktopApi = {
     invokeCommand<Record<string, unknown>>("cancel_model_download", { modelId }),
   deleteModel: (modelId: string) =>
     invokeCommand<Record<string, unknown>>("delete_model", { modelId }),
+  loadModel: (modelId: string) =>
+    invokeCommand<Record<string, unknown>>("load_model", { modelId }),
   testTranscriptionProvider: (providerId: string) =>
     invokeCommand<{ ok: boolean; message: string }>("test_transcription_provider", {
       providerId,
