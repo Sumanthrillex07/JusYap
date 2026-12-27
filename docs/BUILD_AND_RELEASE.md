@@ -5,11 +5,24 @@
 2. **macOS Apple Silicon** (`aarch64-apple-darwin`) — DMG
 
 ## Sidecar Packaging (Phase 1+)
-Tauri expects target-triple-suffixed sidecar binaries inside `apps/desktop/src-tauri/binaries/`:
+Build the target-triple-suffixed sidecar binary into `apps/desktop/src-tauri/binaries/`:
+
+```powershell
+pwsh scripts/build_sidecar.ps1
+```
+
+Outputs:
 - `jusyap-engine-x86_64-pc-windows-msvc.exe`
 - `jusyap-engine-aarch64-apple-darwin`
 
-PyInstaller builds these per architecture so end users do not need Python installed.
+On Windows, the PyInstaller spec uses `console=True` so `stdin`/`stdout`/`stderr` pipes remain attached, while the Rust supervisor spawns the process with `CREATE_NO_WINDOW` (`0x08000000`) so no console window flashes.
+
+When bundling the final installer with Tauri, merge `tauri.bundle.conf.json` (which enables `bundle.externalBin: ["binaries/jusyap-engine"]`) so fresh source checkouts can still run `cargo check` before building the sidecar binary:
+
+```bash
+cd apps/desktop
+npm run tauri build -- --config src-tauri/tauri.bundle.conf.json
+```
 
 ## Signing, Notarization & Updates (Phase 8)
 - Code-sign Windows binaries before public distribution.

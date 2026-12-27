@@ -1,15 +1,24 @@
 //! JusYap native desktop core.
 //!
 //! Responsibilities:
-//! - Application lifecycle, windows, and system tray
+//! - Application lifecycle, windows, and system tray (Phase 1)
+//! - Python AI engine sidecar supervision & stdio IPC (Phase 1)
 //! - Global keyboard shortcuts (Phase 2)
 //! - Active application detection (`context` module, Phase 6)
 //! - Native text insertion & clipboard fallback (`insertion` module, Phase 6)
-//! - Python AI engine sidecar supervision & stdio IPC (`ipc` module, Phase 1)
 
 pub mod context;
 pub mod insertion;
 pub mod ipc;
+pub mod state;
+pub mod tray;
+
+use ipc::supervisor::resolve_sidecar_launch;
+use state::{is_valid_writing_mode, AppState, SettingsSnapshot};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use tauri::{Emitter, Manager, RunEvent, State, WindowEvent};
+use tray::TrayHandles;
 
 #[tauri::command]
 fn get_app_info() -> serde_json::Value {
@@ -22,10 +31,135 @@ fn get_app_info() -> serde_json::Value {
     })
 }
 
+#[tauri::command]
+fn get_settings_snapshot(state: State<'_, AppState>) -> SettingsSnapshot {
+    state.snapshot()
+}
+
+#[tauri::command]
+fn get_engine_health(state: State<'_, AppState>) -> Result<BTreeMap<String, serde_json::Value>, String> {
+    state.supervisor.health().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn restart_engine(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<SettingsSnapshot, String> {
+    let res_dir = app.path().resource_dir().ok();
+    let launch = resolve_sidecar_launch(res_dir.as_deref());
+    state.supervisor.restart(launch).map_err(|e| e.to_string())?;
+    let _ = app.emit("engine://state", state.supervisor.status());
+    Ok(state.snapshot())
+}
+
+#[tauri::command]
+fn cancel_operation(state: State<'_, AppState>, operation_id: String) -> Result<BTreeMap<String, serde_json::Value>, String> {
+    state
+        .supervisor
+        .cancel_operation(&operation_id)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_default_writing_mode(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    mode: String,
+) -> Result<String, String> {
+    if !is_valid_writing_mode(&mode) {
+        return Err(format!("Unsupported writing mode: {mode}"));
+    }
+    if let Ok(mut guard) = state.default_writing_mode.lock() {
+        *guard = mode.clone();
+    }
+    if let Some(handles) = app.try_state::<TrayHandles>() {
+        handles.update_writing_mode(&mode);
+    }
+    let _ = app.emit("settings://writing-mode", &mode);
+    Ok(mode)
+}
+
+#[tauri::command]
+fn set_minimize_to_tray(state: State<'_, AppState>, enabled: bool) -> bool {
+    if let Ok(mut guard) = state.minimize_to_tray.lock() {
+        *guard = enabled;
+    }
+    enabled
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![get_app_info])
-        .run(tauri::generate_context!())
-        .expect("error while running JusYap desktop application");
+    let app = tauri::Builder::default()
+        .manage(AppState::new())
+        .setup(|app| {
+            let handle = app.handle().clone();
+            let handles = tray::setup_tray(&handle)?;
+            app.manage(handles);
+
+            let state = app.state::<AppState>();
+
+            // Forward engine IPC events to frontend webviews.
+            let emit_handle = handle.clone();
+            state.supervisor.set_event_callback(Arc::new(move |ev| {
+                let _ = emit_handle.emit("ipc://event", ev);
+            }));
+
+            // Sync engine lifecycle state changes to both tray and frontend.
+            let state_handle = handle.clone();
+            state.supervisor.set_state_callback(Arc::new(move |lifecycle| {
+                if let Some(tray) = state_handle.try_state::<TrayHandles>() {
+                    tray.update_engine_state(lifecycle);
+                }
+                let s = state_handle.state::<AppState>();
+                let _ = state_handle.emit("engine://state", s.supervisor.status());
+            }));
+
+            // Spawn Python AI engine sidecar off the UI thread so startup stays fast.
+            let boot_handle = handle.clone();
+            std::thread::Builder::new()
+                .name("jusyap-engine-boot".to_string())
+                .spawn(move || {
+                    let s = boot_handle.state::<AppState>();
+                    let res_dir = boot_handle.path().resource_dir().ok();
+                    let launch = resolve_sidecar_launch(res_dir.as_deref());
+                    if let Err(err) = s.supervisor.start(launch) {
+                        eprintln!("[engine] Startup failed: {err}");
+                    }
+                })
+                .ok();
+
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" {
+                    let minimize = window
+                        .app_handle()
+                        .try_state::<AppState>()
+                        .and_then(|s| s.minimize_to_tray.lock().ok().map(|v| *v))
+                        .unwrap_or(true);
+                    if minimize {
+                        api.prevent_close();
+                        let _ = window.hide();
+                    }
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_app_info,
+            get_settings_snapshot,
+            get_engine_health,
+            restart_engine,
+            cancel_operation,
+            set_default_writing_mode,
+            set_minimize_to_tray
+        ])
+        .build(tauri::generate_context!())
+        .expect("error while building JusYap desktop application");
+
+    app.run(|app_handle, event| {
+        if let RunEvent::ExitRequested { .. } | RunEvent::Exit = event {
+            if let Some(state) = app_handle.try_state::<AppState>() {
+                state.supervisor.shutdown();
+            }
+        }
+    });
 }

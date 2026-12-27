@@ -2,26 +2,46 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { App } from "../App";
 
-describe("JusYap Phase 0 Shell", () => {
-  it("renders honest foundation status and tagline", () => {
+describe("JusYap Phase 1 Settings Shell", () => {
+  it("renders all settings navigation sections and honest browser preview state", () => {
     render(<App />);
-    expect(screen.getByRole("heading", { name: /JusYap/i })).toBeInTheDocument();
-    expect(screen.getByText(/Speak naturally\. Write effortlessly\./i)).toBeInTheDocument();
-    expect(screen.getByText(/Toolchain Needed/i)).toBeInTheDocument();
-    expect(screen.getByText(/IPC Protocol v1\.0\.0/i)).toBeInTheDocument();
+    for (const label of [
+      "General",
+      "Voice",
+      "Shortcuts",
+      "Transcription",
+      "AI Models",
+      "Writing",
+      "Applications",
+      "Appearance",
+      "Privacy",
+      "About",
+    ]) {
+      expect(screen.getByRole("button", { name: new RegExp(`^${label}`) })).toBeInTheDocument();
+    }
+    expect(screen.getAllByText(/Browser Preview/i).length).toBeGreaterThan(0);
   });
 
-  it("switches between Light, Dark, and System themes", () => {
+  it("switches default writing mode cleanly", () => {
     render(<App />);
-    const darkBtn = screen.getByRole("button", { name: "Dark" });
-    const lightBtn = screen.getByRole("button", { name: "Light" });
+    const devBtn = screen.getByRole("button", { name: /Developer/i });
+    fireEvent.click(devBtn);
+    expect(devBtn).toHaveAttribute("aria-pressed", "true");
+  });
 
+  it("switches themes inside the Appearance section", () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Appearance" }));
+    const darkBtn = screen.getByRole("button", { name: "Dark" });
     fireEvent.click(darkBtn);
     expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
     expect(darkBtn).toHaveAttribute("aria-pressed", "true");
+  });
 
-    fireEvent.click(lightBtn);
-    expect(document.documentElement.getAttribute("data-theme")).toBe("light");
-    expect(lightBtn).toHaveAttribute("aria-pressed", "true");
+  it("shows honest non-wired status on upcoming phase sections", () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: /AI Models/i }));
+    expect(screen.getByText(/Not wired yet/i)).toBeInTheDocument();
+    expect(screen.getByText(/groq → openai → gemini → anthropic → ollama/i)).toBeInTheDocument();
   });
 });

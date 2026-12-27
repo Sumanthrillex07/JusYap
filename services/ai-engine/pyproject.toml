@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "jusyap-engine"
 version = "0.1.0"
 description = "JusYap local-first voice capture, transcription, and AI enhancement engine."
-readme = "../../README.md"
+readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.11"
 dependencies = [
