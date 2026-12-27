@@ -1,0 +1,61 @@
+@import "tailwindcss";
+
+:root {
+  --jy-ivory: #f8f7f2;
+  --jy-paper: #ffffff;
+  --jy-sand: #f0eee6;
+  --jy-line: #e4e1d7;
+  --jy-ink: #171717;
+  --jy-muted: #666660;
+  --jy-subtle: #858585;
+  --jy-purple: #a78bfa;
+  --jy-purple-deep: #7c5ce6;
+  --jy-violet: #d9ccff;
+  --jy-font-display: "Space Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --jy-font-body: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--jy-ivory);
+    color: var(--jy-ink);
+    font-family: var(--jy-font-body);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--jy-ivory);
+    color: var(--jy-ink);
+    overflow-x: hidden;
+  }
+
+  ::selection {
+    background-color: var(--jy-violet);
+    color: var(--jy-ink);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--jy-purple-deep);
+    outline-offset: 3px;
+  }
+}
+
+.font-display {
+  font-family: var(--jy-font-display);
+}
+
+.bg-grid-subtle {
+  background-image:
+    linear-gradient(to right, rgba(23, 23, 23, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(23, 23, 23, 0.04) 1px, transparent 1px);
+  background-size: 56px 56px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
