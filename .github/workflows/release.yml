@@ -69,19 +69,51 @@ jobs:
           npm ci
           npm run build
 
-      - name: Build Tauri bundles
+      - name: Build Tauri bundles (Windows)
+        if: matrix.os == 'windows-latest'
         working-directory: apps/desktop
+        shell: pwsh
         env:
-          # Configure these repository secrets before signed/notarized production releases:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: npm run tauri build -- --target ${{ matrix.target }} --config src-tauri/tauri.bundle.conf.json
+          OPT_TAURI_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          OPT_TAURI_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if ($env:OPT_TAURI_KEY) {
+            $env:TAURI_SIGNING_PRIVATE_KEY = $env:OPT_TAURI_KEY
+            $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = $env:OPT_TAURI_KEY_PASSWORD
+          }
+          npm run tauri build -- --target ${{ matrix.target }} --config src-tauri/tauri.bundle.conf.json
+
+      - name: Build Tauri bundles (macOS)
+        if: matrix.os == 'macos-latest'
+        working-directory: apps/desktop
+        shell: bash
+        env:
+          OPT_TAURI_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          OPT_TAURI_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          OPT_APPLE_CERT: ${{ secrets.APPLE_CERTIFICATE }}
+          OPT_APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          OPT_APPLE_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          OPT_APPLE_ID: ${{ secrets.APPLE_ID }}
+          OPT_APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          OPT_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "$OPT_TAURI_KEY" ]; then
+            export TAURI_SIGNING_PRIVATE_KEY="$OPT_TAURI_KEY"
+            export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$OPT_TAURI_KEY_PASSWORD"
+          fi
+          # Only export Apple signing/notarization vars when configured so unsigned
+          # private-testing DMG builds do not pass empty strings to `security import`.
+          if [ -n "$OPT_APPLE_CERT" ]; then
+            export APPLE_CERTIFICATE="$OPT_APPLE_CERT"
+            export APPLE_CERTIFICATE_PASSWORD="$OPT_APPLE_CERT_PASSWORD"
+            export APPLE_SIGNING_IDENTITY="$OPT_APPLE_IDENTITY"
+          fi
+          if [ -n "$OPT_APPLE_ID" ]; then
+            export APPLE_ID="$OPT_APPLE_ID"
+            export APPLE_PASSWORD="$OPT_APPLE_PASSWORD"
+            export APPLE_TEAM_ID="$OPT_APPLE_TEAM_ID"
+          fi
+          npm run tauri build -- --target ${{ matrix.target }} --config src-tauri/tauri.bundle.conf.json
 
       - name: Upload installer artifacts
         uses: actions/upload-artifact@v4
