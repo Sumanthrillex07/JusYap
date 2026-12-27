@@ -44,25 +44,41 @@ fn get_settings_snapshot(state: State<'_, AppState>) -> SettingsSnapshot {
 }
 
 #[tauri::command]
-fn get_engine_health(state: State<'_, AppState>) -> Result<BTreeMap<String, serde_json::Value>, String> {
-    state.supervisor.health().map_err(|e| e.to_string())
+async fn get_engine_health(app: tauri::AppHandle) -> Result<BTreeMap<String, serde_json::Value>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<AppState>()
+            .supervisor
+            .health()
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn restart_engine(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<SettingsSnapshot, String> {
-    let res_dir = app.path().resource_dir().ok();
-    let launch = resolve_sidecar_launch(res_dir.as_deref());
-    state.supervisor.restart(launch).map_err(|e| e.to_string())?;
-    let _ = app.emit("engine://state", state.supervisor.status());
-    Ok(state.snapshot())
+async fn restart_engine(app: tauri::AppHandle) -> Result<SettingsSnapshot, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let res_dir = app.path().resource_dir().ok();
+        let launch = resolve_sidecar_launch(res_dir.as_deref());
+        state.supervisor.restart(launch).map_err(|e| e.to_string())?;
+        let _ = app.emit("engine://state", state.supervisor.status());
+        Ok(state.snapshot())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn list_audio_devices(state: State<'_, AppState>) -> Result<BTreeMap<String, serde_json::Value>, String> {
-    state
-        .supervisor
-        .request("audio.list_devices", BTreeMap::new(), Duration::from_secs(5))
-        .map_err(|e| e.to_string())
+async fn list_audio_devices(app: tauri::AppHandle) -> Result<BTreeMap<String, serde_json::Value>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<AppState>()
+            .supervisor
+            .request("audio.list_devices", BTreeMap::new(), Duration::from_secs(5))
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -74,26 +90,35 @@ fn set_selected_device(state: State<'_, AppState>, device_id: Option<String>) ->
 }
 
 #[tauri::command]
-fn start_recording(app: tauri::AppHandle) -> Result<String, String> {
-    shortcuts::start_recording_op(&app)
+async fn start_recording(app: tauri::AppHandle) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || shortcuts::start_recording_op(&app))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn stop_recording(app: tauri::AppHandle) -> Result<String, String> {
-    shortcuts::stop_recording_op(&app)
+async fn stop_recording(app: tauri::AppHandle) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || shortcuts::stop_recording_op(&app))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn cancel_operation(state: State<'_, AppState>, operation_id: String) -> Result<BTreeMap<String, serde_json::Value>, String> {
-    if let Ok(mut active) = state.active_operation_id.lock() {
-        if active.as_deref() == Some(operation_id.as_str()) {
-            *active = None;
+async fn cancel_operation(app: tauri::AppHandle, operation_id: String) -> Result<BTreeMap<String, serde_json::Value>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        if let Ok(mut active) = state.active_operation_id.lock() {
+            if active.as_deref() == Some(operation_id.as_str()) {
+                *active = None;
+            }
         }
-    }
-    state
-        .supervisor
-        .cancel_operation(&operation_id)
-        .map_err(|e| e.to_string())
+        state
+            .supervisor
+            .cancel_operation(&operation_id)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -156,94 +181,118 @@ fn set_transcription_preferences(
 }
 
 #[tauri::command]
-fn list_models(
-    state: State<'_, AppState>,
+async fn list_models(
+    app: tauri::AppHandle,
     models_dir: Option<String>,
 ) -> Result<BTreeMap<String, serde_json::Value>, String> {
-    let mut params = BTreeMap::new();
-    if let Some(dir) = models_dir {
-        params.insert("models_dir".to_string(), serde_json::Value::String(dir));
-    }
-    state
-        .supervisor
-        .request("model.list", params, Duration::from_secs(10))
-        .map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut params = BTreeMap::new();
+        if let Some(dir) = models_dir {
+            params.insert("models_dir".to_string(), serde_json::Value::String(dir));
+        }
+        app.state::<AppState>()
+            .supervisor
+            .request("model.list", params, Duration::from_secs(10))
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn download_model(
-    state: State<'_, AppState>,
+async fn download_model(
+    app: tauri::AppHandle,
     model_id: String,
     user_consent: bool,
 ) -> Result<BTreeMap<String, serde_json::Value>, String> {
-    let mut params = BTreeMap::new();
-    params.insert("model_id".to_string(), serde_json::Value::String(model_id));
-    params.insert("user_consent".to_string(), serde_json::Value::Bool(user_consent));
-    state
-        .supervisor
-        .request("model.download", params, Duration::from_secs(10))
-        .map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut params = BTreeMap::new();
+        params.insert("model_id".to_string(), serde_json::Value::String(model_id));
+        params.insert("user_consent".to_string(), serde_json::Value::Bool(user_consent));
+        app.state::<AppState>()
+            .supervisor
+            .request("model.download", params, Duration::from_secs(10))
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn cancel_model_download(
-    state: State<'_, AppState>,
+async fn cancel_model_download(
+    app: tauri::AppHandle,
     model_id: String,
 ) -> Result<BTreeMap<String, serde_json::Value>, String> {
-    let mut params = BTreeMap::new();
-    params.insert("model_id".to_string(), serde_json::Value::String(model_id));
-    state
-        .supervisor
-        .request("model.download.cancel", params, Duration::from_secs(5))
-        .map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut params = BTreeMap::new();
+        params.insert("model_id".to_string(), serde_json::Value::String(model_id));
+        app.state::<AppState>()
+            .supervisor
+            .request("model.download.cancel", params, Duration::from_secs(5))
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn delete_model(
-    state: State<'_, AppState>,
+async fn delete_model(
+    app: tauri::AppHandle,
     model_id: String,
 ) -> Result<BTreeMap<String, serde_json::Value>, String> {
-    let mut params = BTreeMap::new();
-    params.insert("model_id".to_string(), serde_json::Value::String(model_id));
-    state
-        .supervisor
-        .request("model.delete", params, Duration::from_secs(10))
-        .map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut params = BTreeMap::new();
+        params.insert("model_id".to_string(), serde_json::Value::String(model_id));
+        app.state::<AppState>()
+            .supervisor
+            .request("model.delete", params, Duration::from_secs(10))
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn load_model(
-    state: State<'_, AppState>,
+async fn load_model(
+    app: tauri::AppHandle,
     model_id: String,
 ) -> Result<BTreeMap<String, serde_json::Value>, String> {
-    let mut params = BTreeMap::new();
-    params.insert("model_id".to_string(), serde_json::Value::String(model_id));
-    params.insert("allow_download".to_string(), serde_json::Value::Bool(false));
-    state
-        .supervisor
-        .request("model.load", params, Duration::from_secs(30))
-        .map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut params = BTreeMap::new();
+        params.insert("model_id".to_string(), serde_json::Value::String(model_id));
+        params.insert("allow_download".to_string(), serde_json::Value::Bool(false));
+        app.state::<AppState>()
+            .supervisor
+            .request("model.load", params, Duration::from_secs(30))
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn test_transcription_provider(
-    state: State<'_, AppState>,
+async fn test_transcription_provider(
+    app: tauri::AppHandle,
     provider_id: String,
 ) -> Result<BTreeMap<String, serde_json::Value>, String> {
-    let mut params = BTreeMap::new();
-    params.insert("provider_id".to_string(), serde_json::Value::String(provider_id.clone()));
-    let key = credentials::get_api_key(&provider_id).or_else(|| match provider_id.as_str() {
-        "groq_whisper" => credentials::get_api_key("groq"),
-        "openai_whisper" => credentials::get_api_key("openai"),
-        _ => None,
-    });
-    if let Some(k) = key {
-        params.insert("api_key".to_string(), serde_json::Value::String(k));
-    }
-    state
-        .supervisor
-        .request("provider.test", params, Duration::from_secs(15))
-        .map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut params = BTreeMap::new();
+        params.insert("provider_id".to_string(), serde_json::Value::String(provider_id.clone()));
+        let key = credentials::get_api_key(&provider_id).or_else(|| match provider_id.as_str() {
+            "groq_whisper" => credentials::get_api_key("groq"),
+            "openai_whisper" => credentials::get_api_key("openai"),
+            _ => None,
+        });
+        if let Some(k) = key {
+            params.insert("api_key".to_string(), serde_json::Value::String(k));
+        }
+        app.state::<AppState>()
+            .supervisor
+            .request("provider.test", params, Duration::from_secs(15))
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -545,9 +594,12 @@ pub fn run() {
             // Sync engine lifecycle state changes to both tray and frontend.
             let state_handle = handle.clone();
             state.supervisor.set_state_callback(Arc::new(move |lifecycle| {
-                if let Some(tray) = state_handle.try_state::<TrayHandles>() {
-                    tray.update_engine_state(lifecycle);
-                }
+                let tray_handle = state_handle.clone();
+                let _ = state_handle.run_on_main_thread(move || {
+                    if let Some(tray) = tray_handle.try_state::<TrayHandles>() {
+                        tray.update_engine_state(lifecycle);
+                    }
+                });
                 let s = state_handle.state::<AppState>();
                 let _ = state_handle.emit("engine://state", s.supervisor.status());
             }));
