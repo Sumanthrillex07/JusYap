@@ -14,6 +14,7 @@ pub mod ipc;
 pub mod shortcuts;
 pub mod state;
 pub mod tray;
+pub mod widget;
 
 use insertion::clipboard::ClipboardTextInserter;
 use insertion::{InsertionBehavior, TextInserter};
@@ -243,6 +244,30 @@ fn delete_provider_api_key(provider_id: String) -> Result<bool, String> {
 }
 
 #[tauri::command]
+fn set_widget_preferences(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    prefs: widget::WidgetPreferences,
+) -> widget::WidgetPreferences {
+    if let Ok(mut guard) = state.widget.lock() {
+        *guard = prefs.clone();
+    }
+    let _ = app.emit("settings://widget-prefs", &prefs);
+    prefs
+}
+
+#[tauri::command]
+fn show_widget(app: tauri::AppHandle, state: State<'_, AppState>) {
+    let prefs = state.widget.lock().map(|w| w.clone()).unwrap_or_default();
+    widget::show_and_position_widget(&app, &prefs);
+}
+
+#[tauri::command]
+fn hide_widget(app: tauri::AppHandle) {
+    widget::hide_widget(&app);
+}
+
+#[tauri::command]
 fn set_enhancement_preferences(
     state: State<'_, AppState>,
     enabled: bool,
@@ -278,6 +303,13 @@ pub fn run() {
             // Forward engine IPC events to frontend webviews and handle insertion requests.
             let emit_handle = handle.clone();
             state.supervisor.set_event_callback(Arc::new(move |ev| {
+                if ev.event == "recording.started" {
+                    let prefs = emit_handle
+                        .try_state::<AppState>()
+                        .and_then(|s| s.widget.lock().ok().map(|w| w.clone()))
+                        .unwrap_or_default();
+                    widget::show_and_position_widget(&emit_handle, &prefs);
+                }
                 if matches!(
                     ev.event.as_str(),
                     "recording.stopped" | "operation.cancelled" | "engine.error"
@@ -407,7 +439,10 @@ pub fn run() {
             set_provider_api_key,
             has_provider_api_key,
             delete_provider_api_key,
-            set_enhancement_preferences
+            set_enhancement_preferences,
+            set_widget_preferences,
+            show_widget,
+            hide_widget
         ])
         .build(tauri::generate_context!())
         .expect("error while building JusYap desktop application");

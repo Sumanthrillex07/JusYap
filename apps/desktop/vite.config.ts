@@ -21,6 +21,12 @@ export default defineConfig({
   build: {
     target: ["es2022", "chrome105", "safari15"],
     sourcemap: true,
+    rollupOptions: {
+      input: {
+        main: path.resolve(__dirname, "index.html"),
+        widget: path.resolve(__dirname, "widget.html"),
+      },
+    },
   },
   test: {
     environment: "jsdom",

@@ -25,6 +25,7 @@
       {
         "label": "widget",
         "title": "JusYap Recorder",
+        "url": "widget.html",
         "width": 340,
         "height": 76,
         "resizable": false,
@@ -32,6 +33,7 @@
         "transparent": true,
         "alwaysOnTop": true,
         "skipTaskbar": true,
+        "focus": false,
         "visible": false
       }
     ],

@@ -2,6 +2,7 @@
 
 use crate::insertion::InsertionBehavior;
 use crate::ipc::supervisor::{EngineSupervisor, SupervisorStatus};
+use crate::widget::WidgetPreferences;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
@@ -39,6 +40,7 @@ pub struct SettingsSnapshot {
     pub primary_enhancement_provider: String,
     pub fallback_enhancement_provider: Option<String>,
     pub shortcut: ShortcutConfig,
+    pub widget: WidgetPreferences,
     pub active_operation_id: Option<String>,
     pub engine: SupervisorStatus,
 }
@@ -56,6 +58,7 @@ pub struct AppState {
     pub primary_enhancement_provider: Mutex<String>,
     pub fallback_enhancement_provider: Mutex<Option<String>>,
     pub shortcut: Mutex<ShortcutConfig>,
+    pub widget: Mutex<WidgetPreferences>,
     pub active_operation_id: Mutex<Option<String>>,
     next_op_id: AtomicU64,
 }
@@ -78,6 +81,7 @@ impl AppState {
                 accelerator: DEFAULT_SHORTCUT.to_string(),
                 recording_mode: RecordingMode::Toggle,
             }),
+            widget: Mutex::new(WidgetPreferences::default()),
             active_operation_id: Mutex::new(None),
             next_op_id: AtomicU64::new(1),
         }
@@ -135,6 +139,7 @@ impl AppState {
                     accelerator: DEFAULT_SHORTCUT.to_string(),
                     recording_mode: RecordingMode::Toggle,
                 }),
+            widget: self.widget.lock().map(|w| w.clone()).unwrap_or_default(),
             active_operation_id: self.active_operation_id.lock().ok().and_then(|v| v.clone()),
             engine: self.supervisor.status(),
         }

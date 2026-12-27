@@ -6,7 +6,19 @@
  * responses when running outside Tauri.
  */
 
-import type { RecordingMode, WritingMode } from "@shared/contracts/ipc";
+import type { AnimationLevel, RecordingMode, WritingMode } from "@shared/contracts/ipc";
+
+export type WidgetPosition = "bottom_center" | "top_center" | "bottom_right" | "top_right";
+export type WidgetSize = "compact" | "normal" | "large";
+
+export interface WidgetPreferences {
+  position: WidgetPosition;
+  size: WidgetSize;
+  transparency: number;
+  animation_level: AnimationLevel;
+  reduced_motion: boolean;
+  waveform_style: "bars" | "dots";
+}
 
 export interface AppInfo {
   name: string;
@@ -92,6 +104,7 @@ export interface SettingsSnapshot {
   primary_enhancement_provider: string;
   fallback_enhancement_provider: string | null;
   shortcut: ShortcutConfig;
+  widget: WidgetPreferences;
   active_operation_id: string | null;
   engine: SupervisorStatus;
 }
@@ -192,4 +205,8 @@ export const desktopApi = {
       primaryProvider,
       fallbackProvider,
     }),
+  setWidgetPreferences: (prefs: WidgetPreferences) =>
+    invokeCommand<WidgetPreferences>("set_widget_preferences", { prefs }),
+  showWidget: () => invokeCommand<void>("show_widget"),
+  hideWidget: () => invokeCommand<void>("hide_widget"),
 };

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   DEFAULT_APP_WRITING_MODES,
   IPC_PROTOCOL_VERSION,
+  type AnimationLevel,
   type RecordingMode,
   type ThemePreference,
   type WritingMode,
@@ -16,6 +17,7 @@ import {
   type InsertionBehavior,
   type ModelListResult,
   type SupervisorStatus,
+  type WidgetPreferences,
 } from "./lib/tauriBridge";
 
 type SectionId =
@@ -147,6 +149,14 @@ export function App() {
   const [apiKeyDraft, setApiKeyDraft] = useState<Record<string, string>>({});
   const [savedKeyFlags, setSavedKeyFlags] = useState<Record<string, boolean>>({});
   const [aiMessage, setAiMessage] = useState<string | null>(null);
+  const [widgetPrefs, setWidgetPrefs] = useState<WidgetPreferences>({
+    position: "bottom_center",
+    size: "normal",
+    transparency: 0.96,
+    animation_level: "normal",
+    reduced_motion: false,
+    waveform_style: "bars",
+  });
   const [activeOpId, setActiveOpId] = useState<string | null>(null);
   const [shortcutMessage, setShortcutMessage] = useState<string | null>(null);
   const [engineStatus, setEngineStatus] = useState<SupervisorStatus | null>(null);
@@ -424,6 +434,17 @@ export function App() {
       setAiMessage(`Removed API key for '${providerId}'.`);
     } catch (err) {
       setAiMessage(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleUpdateWidgetPrefs = async (patch: Partial<WidgetPreferences>) => {
+    const next = { ...widgetPrefs, ...patch };
+    setWidgetPrefs(next);
+    if (!inTauri) return;
+    try {
+      await desktopApi.setWidgetPreferences(next);
+    } catch (err) {
+      setEngineError(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -1161,37 +1182,144 @@ export function App() {
           )}
 
           {section === "appearance" && (
-            <section className="jy-card p-5 space-y-4">
-              <div>
-                <h2 className="text-sm font-semibold">Theme</h2>
-                <p className="text-xs text-[var(--jy-text-secondary)]">
-                  Soft Utility palette with equal design care for Light and Dark modes.
-                </p>
-              </div>
-              <fieldset
-                aria-label="Theme preference"
-                className="inline-flex rounded-[var(--jy-radius-pill)] border border-[var(--jy-border)] bg-[var(--jy-bg)] p-1"
-              >
-                {THEME_OPTIONS.map((option) => {
-                  const active = preference === option.value;
-                  return (
-                    <button
-                      key={option.value}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => setPreference(option.value)}
-                      className={`rounded-[var(--jy-radius-pill)] px-4 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                        active
-                          ? "bg-[var(--jy-text-primary)] text-[var(--jy-surface)]"
-                          : "text-[var(--jy-text-secondary)] hover:text-[var(--jy-text-primary)]"
-                      }`}
+            <div className="space-y-5">
+              <section className="jy-card p-5 space-y-4">
+                <div>
+                  <h2 className="text-sm font-semibold">Theme</h2>
+                  <p className="text-xs text-[var(--jy-text-secondary)]">
+                    Soft Utility palette with equal design care for Light and Dark modes.
+                  </p>
+                </div>
+                <fieldset
+                  aria-label="Theme preference"
+                  className="inline-flex rounded-[var(--jy-radius-pill)] border border-[var(--jy-border)] bg-[var(--jy-bg)] p-1"
+                >
+                  {THEME_OPTIONS.map((option) => {
+                    const active = preference === option.value;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setPreference(option.value)}
+                        className={`rounded-[var(--jy-radius-pill)] px-4 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                          active
+                            ? "bg-[var(--jy-text-primary)] text-[var(--jy-surface)]"
+                            : "text-[var(--jy-text-secondary)] hover:text-[var(--jy-text-primary)]"
+                        }`}
+                      >
+                        {option.label}
+                      </button>
+                    );
+                  })}
+                </fieldset>
+              </section>
+
+              <section className="jy-card p-5 space-y-4">
+                <div>
+                  <h2 className="text-sm font-semibold">Floating Recording Widget</h2>
+                  <p className="text-xs text-[var(--jy-text-secondary)]">
+                    Configure position, size, waveform style, opacity, and animation intensity.
+                  </p>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2 text-xs">
+                  <label className="block space-y-1.5">
+                    <span className="font-medium text-[var(--jy-text-secondary)]">Position</span>
+                    <select
+                      value={widgetPrefs.position}
+                      onChange={(e) =>
+                        void handleUpdateWidgetPrefs({
+                          position: e.target.value as WidgetPreferences["position"],
+                        })
+                      }
+                      className="w-full rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] bg-[var(--jy-bg)] px-3 py-2 text-xs"
                     >
-                      {option.label}
-                    </button>
-                  );
-                })}
-              </fieldset>
-            </section>
+                      <option value="bottom_center">Bottom center</option>
+                      <option value="top_center">Top center</option>
+                      <option value="bottom_right">Bottom right</option>
+                      <option value="top_right">Top right</option>
+                    </select>
+                  </label>
+                  <label className="block space-y-1.5">
+                    <span className="font-medium text-[var(--jy-text-secondary)]">Size</span>
+                    <select
+                      value={widgetPrefs.size}
+                      onChange={(e) =>
+                        void handleUpdateWidgetPrefs({
+                          size: e.target.value as WidgetPreferences["size"],
+                        })
+                      }
+                      className="w-full rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] bg-[var(--jy-bg)] px-3 py-2 text-xs"
+                    >
+                      <option value="compact">Compact</option>
+                      <option value="normal">Normal</option>
+                      <option value="large">Large</option>
+                    </select>
+                  </label>
+                  <label className="block space-y-1.5">
+                    <span className="font-medium text-[var(--jy-text-secondary)]">Animation level</span>
+                    <select
+                      value={widgetPrefs.animation_level}
+                      onChange={(e) =>
+                        void handleUpdateWidgetPrefs({
+                          animation_level: e.target.value as AnimationLevel,
+                        })
+                      }
+                      className="w-full rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] bg-[var(--jy-bg)] px-3 py-2 text-xs"
+                    >
+                      <option value="subtle">Subtle</option>
+                      <option value="normal">Normal</option>
+                      <option value="expressive">Expressive</option>
+                    </select>
+                  </label>
+                  <label className="block space-y-1.5">
+                    <span className="font-medium text-[var(--jy-text-secondary)]">Waveform style</span>
+                    <select
+                      value={widgetPrefs.waveform_style}
+                      onChange={(e) =>
+                        void handleUpdateWidgetPrefs({
+                          waveform_style: e.target.value as "bars" | "dots",
+                        })
+                      }
+                      className="w-full rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] bg-[var(--jy-bg)] px-3 py-2 text-xs"
+                    >
+                      <option value="bars">Bars</option>
+                      <option value="dots">Dots</option>
+                    </select>
+                  </label>
+                </div>
+
+                <label className="block space-y-1.5 text-xs">
+                  <span className="font-medium text-[var(--jy-text-secondary)]">
+                    Opacity: {Math.round(widgetPrefs.transparency * 100)}%
+                  </span>
+                  <input
+                    type="range"
+                    min={0.75}
+                    max={1}
+                    step={0.01}
+                    value={widgetPrefs.transparency}
+                    onChange={(e) =>
+                      void handleUpdateWidgetPrefs({ transparency: Number(e.target.value) })
+                    }
+                    className="w-full accent-[var(--jy-accent-dark)]"
+                  />
+                </label>
+
+                <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={widgetPrefs.reduced_motion}
+                    onChange={(e) =>
+                      void handleUpdateWidgetPrefs({ reduced_motion: e.target.checked })
+                    }
+                    className="h-4 w-4 accent-[var(--jy-accent-dark)]"
+                  />
+                  <span>Reduce motion</span>
+                </label>
+              </section>
+            </div>
           )}
 
           {section === "about" && (
