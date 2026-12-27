@@ -54,6 +54,19 @@ describe("JusYap Phase 1 Settings Shell", () => {
     expect(holdBtn).toHaveAttribute("aria-pressed", "true");
   });
 
+  it("supports separate spoken/output languages and explicit provider selection", () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Transcription" }));
+    fireEvent.change(screen.getByLabelText(/Spoken language/i), { target: { value: "hi" } });
+    fireEvent.change(screen.getByLabelText(/Output language/i), { target: { value: "en" } });
+    expect(screen.getByLabelText(/Spoken language/i)).toHaveValue("hi");
+    expect(screen.getByLabelText(/Output language/i)).toHaveValue("en");
+
+    const groqBtn = screen.getByRole("button", { name: /Groq Whisper/i });
+    fireEvent.click(groqBtn);
+    expect(groqBtn).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("shows honest non-wired status on upcoming phase sections", () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: /AI Models/i }));

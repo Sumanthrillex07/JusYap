@@ -15,6 +15,7 @@ import {
   type AudioDeviceInfo,
   type EngineHealth,
   type InsertionBehavior,
+  type ModelListResult,
   type SupervisorStatus,
 } from "./lib/tauriBridge";
 
@@ -38,7 +39,7 @@ const NAV_ITEMS: ReadonlyArray<{
   { id: "general", label: "General" },
   { id: "voice", label: "Voice" },
   { id: "shortcuts", label: "Shortcuts" },
-  { id: "transcription", label: "Transcription", phase: "P3" },
+  { id: "transcription", label: "Transcription" },
   { id: "ai-models", label: "AI Models", phase: "P4" },
   { id: "writing", label: "Writing", phase: "P4" },
   { id: "applications", label: "Applications", phase: "P6" },
@@ -57,6 +58,49 @@ const WRITING_MODE_OPTIONS: ReadonlyArray<{
   { value: "professional", label: "Professional", summary: "Polished workplace and email tone." },
   { value: "developer", label: "Developer", summary: "Preserves code, commands, paths, and APIs." },
   { value: "casual", label: "Casual", summary: "Warm, natural, conversational phrasing." },
+];
+
+const LANGUAGE_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
+  { value: "auto", label: "Auto-detect" },
+  { value: "en", label: "English" },
+  { value: "hi", label: "Hindi" },
+  { value: "te", label: "Telugu" },
+  { value: "es", label: "Spanish" },
+  { value: "fr", label: "French" },
+  { value: "de", label: "German" },
+  { value: "ja", label: "Japanese" },
+];
+
+const PROVIDER_FALLBACK_OPTIONS: ReadonlyArray<{
+  id: string;
+  label: string;
+  kind: "local" | "cloud";
+  privacy: string;
+}> = [
+  {
+    id: "faster_whisper",
+    label: "Faster-Whisper (Local)",
+    kind: "local",
+    privacy: "Runs on device. Audio never leaves your computer.",
+  },
+  {
+    id: "whisper_cpp",
+    label: "whisper.cpp (Local)",
+    kind: "local",
+    privacy: "Runs on device via local whisper-cli binary.",
+  },
+  {
+    id: "openai_whisper",
+    label: "OpenAI Transcription (Cloud)",
+    kind: "cloud",
+    privacy: "Audio is sent to OpenAI only when explicitly selected (BYOK).",
+  },
+  {
+    id: "groq_whisper",
+    label: "Groq Whisper (Cloud)",
+    kind: "cloud",
+    privacy: "Audio is sent to Groq only when explicitly selected (BYOK).",
+  },
 ];
 
 const THEME_OPTIONS: ReadonlyArray<{ value: ThemePreference; label: string }> = [
@@ -78,6 +122,11 @@ export function App() {
   const [recordingMode, setRecordingMode] = useState<RecordingMode>("toggle");
   const [devices, setDevices] = useState<AudioDeviceInfo[]>([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState<string>("");
+  const [transcriptionProvider, setTranscriptionProvider] = useState("faster_whisper");
+  const [spokenLanguage, setSpokenLanguage] = useState("auto");
+  const [outputLanguage, setOutputLanguage] = useState("auto");
+  const [modelCatalog, setModelCatalog] = useState<ModelListResult | null>(null);
+  const [sttMessage, setSttMessage] = useState<string | null>(null);
   const [activeOpId, setActiveOpId] = useState<string | null>(null);
   const [shortcutMessage, setShortcutMessage] = useState<string | null>(null);
   const [engineStatus, setEngineStatus] = useState<SupervisorStatus | null>(null);
@@ -99,16 +148,21 @@ export function App() {
       setShortcutAccel(snapshot.shortcut.accelerator);
       setRecordingMode(snapshot.shortcut.recording_mode);
       setSelectedDeviceId(snapshot.selected_device_id ?? "");
+      setTranscriptionProvider(snapshot.transcription_provider);
+      setSpokenLanguage(snapshot.spoken_language);
+      setOutputLanguage(snapshot.output_language);
       setActiveOpId(snapshot.active_operation_id);
       setEngineStatus(snapshot.engine);
       setEngineError(snapshot.engine.last_error);
       if (snapshot.engine.state === "ready") {
-        const [h, devRes] = await Promise.all([
+        const [h, devRes, catalog] = await Promise.all([
           desktopApi.getEngineHealth(),
           desktopApi.listAudioDevices().catch(() => ({ devices: [] })),
+          desktopApi.listModels().catch(() => null),
         ]);
         setHealth(h);
         setDevices(devRes.devices ?? []);
+        setModelCatalog(catalog);
       }
     } catch (err) {
       setEngineError(err instanceof Error ? err.message : String(err));
@@ -245,6 +299,53 @@ export function App() {
       setActiveOpId(null);
     } catch (err) {
       setEngineError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleSaveTranscriptionPrefs = async (
+    nextProvider = transcriptionProvider,
+    nextSpoken = spokenLanguage,
+    nextOutput = outputLanguage,
+  ) => {
+    setTranscriptionProvider(nextProvider);
+    setSpokenLanguage(nextSpoken);
+    setOutputLanguage(nextOutput);
+    setSttMessage(null);
+    if (!inTauri) return;
+    try {
+      await desktopApi.setTranscriptionPreferences(nextProvider, nextSpoken, nextOutput);
+    } catch (err) {
+      setSttMessage(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleRefreshModels = async () => {
+    if (!inTauri) return;
+    try {
+      setModelCatalog(await desktopApi.listModels());
+    } catch (err) {
+      setSttMessage(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleDownloadModel = async (modelId: string) => {
+    if (!inTauri) return;
+    setSttMessage(`Downloading '${modelId}' with your consent…`);
+    try {
+      await desktopApi.downloadModel(modelId, true);
+    } catch (err) {
+      setSttMessage(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleDeleteModel = async (modelId: string) => {
+    if (!inTauri) return;
+    try {
+      await desktopApi.deleteModel(modelId);
+      setSttMessage(`Deleted model '${modelId}'.`);
+      await handleRefreshModels();
+    } catch (err) {
+      setSttMessage(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -636,6 +737,175 @@ export function App() {
             </section>
           )}
 
+          {section === "transcription" && (
+            <div className="space-y-5">
+              <section className="jy-card p-5 space-y-4">
+                <div>
+                  <h2 className="text-sm font-semibold">Transcription Provider</h2>
+                  <p className="text-xs text-[var(--jy-text-secondary)]">
+                    No silent cloud fallback. Choose local or cloud explicitly.
+                  </p>
+                </div>
+
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {PROVIDER_FALLBACK_OPTIONS.map((p) => {
+                    const active = transcriptionProvider === p.id;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => void handleSaveTranscriptionPrefs(p.id)}
+                        className={`rounded-[var(--jy-radius-sm)] border p-3 text-left cursor-pointer ${
+                          active
+                            ? "border-[var(--jy-accent-dark)] bg-[var(--jy-accent-soft)]"
+                            : "border-[var(--jy-border-subtle)] bg-[var(--jy-bg)]/50 hover:border-[var(--jy-border)]"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold">{p.label}</span>
+                          <span className="font-code text-[10px] uppercase text-[var(--jy-text-muted)]">
+                            {p.kind}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[var(--jy-text-secondary)] mt-0.5">
+                          {p.privacy}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              <section className="jy-card p-5 space-y-4">
+                <div>
+                  <h2 className="text-sm font-semibold">Languages</h2>
+                  <p className="text-xs text-[var(--jy-text-secondary)]">
+                    Spoken and output languages are independent (e.g., Hindi/English → English).
+                  </p>
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2 text-xs">
+                  <label className="block space-y-1.5">
+                    <span className="font-medium text-[var(--jy-text-secondary)]">
+                      Spoken language
+                    </span>
+                    <select
+                      value={spokenLanguage}
+                      onChange={(e) =>
+                        void handleSaveTranscriptionPrefs(
+                          transcriptionProvider,
+                          e.target.value,
+                          outputLanguage,
+                        )
+                      }
+                      className="w-full rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] bg-[var(--jy-bg)] px-3 py-2 text-xs"
+                    >
+                      {LANGUAGE_OPTIONS.map((l) => (
+                        <option key={l.value} value={l.value}>
+                          {l.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block space-y-1.5">
+                    <span className="font-medium text-[var(--jy-text-secondary)]">
+                      Output language
+                    </span>
+                    <select
+                      value={outputLanguage}
+                      onChange={(e) =>
+                        void handleSaveTranscriptionPrefs(
+                          transcriptionProvider,
+                          spokenLanguage,
+                          e.target.value,
+                        )
+                      }
+                      className="w-full rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] bg-[var(--jy-bg)] px-3 py-2 text-xs"
+                    >
+                      {LANGUAGE_OPTIONS.map((l) => (
+                        <option key={l.value} value={l.value}>
+                          {l.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              </section>
+
+              <section className="jy-card p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-semibold">Local Models</h2>
+                    <p className="text-xs text-[var(--jy-text-secondary)]">
+                      Downloaded only with explicit consent. OpenAI Whisper weights use the MIT license.
+                    </p>
+                  </div>
+                  {inTauri ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleRefreshModels()}
+                      className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] px-3 py-1.5 text-xs font-medium cursor-pointer"
+                    >
+                      Refresh
+                    </button>
+                  ) : null}
+                </div>
+
+                {modelCatalog ? (
+                  <ul className="divide-y divide-[var(--jy-border-subtle)] text-xs">
+                    {modelCatalog.models.map((m) => (
+                      <li key={m.model_id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                        <div className="space-y-0.5">
+                          <div className="flex items-center gap-2">
+                            <span className="font-semibold">{m.display_name}</span>
+                            {m.recommended ? (
+                              <span className="rounded-[var(--jy-radius-pill)] bg-[var(--jy-accent-soft)] border border-[var(--jy-border)] px-2 py-0.5 text-[10px] font-medium">
+                                Recommended
+                              </span>
+                            ) : null}
+                            <span className="font-code text-[10px] text-[var(--jy-text-muted)]">
+                              {m.license_id}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-[var(--jy-text-secondary)]">
+                            {m.description}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {m.installed ? (
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteModel(m.model_id)}
+                              className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-status-error)]/40 px-3 py-1 text-[11px] text-[var(--jy-status-error)] cursor-pointer"
+                            >
+                              Delete
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => void handleDownloadModel(m.model_id)}
+                              className="rounded-[var(--jy-radius-sm)] bg-[var(--jy-text-primary)] text-[var(--jy-surface)] px-3 py-1 text-[11px] font-medium cursor-pointer"
+                            >
+                              Download (~{Math.round(m.size_bytes / 1_000_000)} MB)
+                            </button>
+                          )}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-[var(--jy-text-muted)]">
+                    Launch inside Tauri desktop app to inspect hardware RAM, free disk space, and download local models with consent.
+                  </p>
+                )}
+
+                {sttMessage ? (
+                  <p className="text-xs text-[var(--jy-text-secondary)]">{sttMessage}</p>
+                ) : null}
+              </section>
+            </div>
+          )}
+
           {section === "appearance" && (
             <section className="jy-card p-5 space-y-4">
               <div>
@@ -706,6 +976,7 @@ export function App() {
           {section !== "general" &&
             section !== "voice" &&
             section !== "shortcuts" &&
+            section !== "transcription" &&
             section !== "appearance" &&
             section !== "about" && (
             <section className="jy-card p-5 space-y-3">

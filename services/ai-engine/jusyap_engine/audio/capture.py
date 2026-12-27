@@ -14,8 +14,6 @@ import threading
 import time
 from collections.abc import Callable
 
-import numpy as np
-
 from jusyap_engine.audio import AudioDeviceInfo
 from jusyap_engine.audio.buffer import (
     DEFAULT_HARD_LIMIT_SECONDS,
@@ -54,6 +52,8 @@ def to_mono_pcm16_16khz(
     """Downmix interleaved PCM16 audio to mono and resample to target rate in memory."""
     if not pcm16_bytes:
         return b""
+    import numpy as np
+
     samples = np.frombuffer(pcm16_bytes, dtype=np.int16).astype(np.float32)
     if src_channels > 1:
         frame_count = (samples.size // src_channels) * src_channels

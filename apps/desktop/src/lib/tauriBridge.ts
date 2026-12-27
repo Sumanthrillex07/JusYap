@@ -47,11 +47,47 @@ export interface SupervisorStatus {
   last_error: string | null;
 }
 
+export interface ModelStatusInfo {
+  model_id: string;
+  provider_id: string;
+  display_name: string;
+  description: string;
+  size_bytes: number;
+  min_ram_gb: number;
+  license_id: string;
+  installed: boolean;
+  recommended: boolean;
+  compatible: boolean;
+}
+
+export interface TranscriptionProviderMeta {
+  provider_id: string;
+  display_name: string;
+  kind: "local" | "cloud";
+  supports_live_streaming: boolean;
+  requires_api_key: boolean;
+  license_note: string;
+  privacy_note: string;
+  available: boolean;
+}
+
+export interface ModelListResult {
+  models_dir: string;
+  system_ram_gb: number;
+  free_disk_bytes: number;
+  recommended_model_id: string;
+  models: ModelStatusInfo[];
+  providers: TranscriptionProviderMeta[];
+}
+
 export interface SettingsSnapshot {
   default_writing_mode: WritingMode;
   minimize_to_tray: boolean;
   insertion_behavior: InsertionBehavior;
   selected_device_id: string | null;
+  spoken_language: string;
+  output_language: string;
+  transcription_provider: string;
   shortcut: ShortcutConfig;
   active_operation_id: string | null;
   engine: SupervisorStatus;
@@ -115,4 +151,26 @@ export const desktopApi = {
     invokeCommand<WritingMode>("set_default_writing_mode", { mode }),
   setMinimizeToTray: (enabled: boolean) =>
     invokeCommand<boolean>("set_minimize_to_tray", { enabled }),
+  setTranscriptionPreferences: (
+    providerId: string,
+    spokenLanguage: string,
+    outputLanguage: string,
+  ) =>
+    invokeCommand<void>("set_transcription_preferences", {
+      providerId,
+      spokenLanguage,
+      outputLanguage,
+    }),
+  listModels: (modelsDir?: string) =>
+    invokeCommand<ModelListResult>("list_models", { modelsDir: modelsDir ?? null }),
+  downloadModel: (modelId: string, userConsent: boolean) =>
+    invokeCommand<Record<string, unknown>>("download_model", { modelId, userConsent }),
+  cancelModelDownload: (modelId: string) =>
+    invokeCommand<Record<string, unknown>>("cancel_model_download", { modelId }),
+  deleteModel: (modelId: string) =>
+    invokeCommand<Record<string, unknown>>("delete_model", { modelId }),
+  testTranscriptionProvider: (providerId: string) =>
+    invokeCommand<{ ok: boolean; message: string }>("test_transcription_provider", {
+      providerId,
+    }),
 };

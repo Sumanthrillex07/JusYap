@@ -32,6 +32,9 @@ pub struct SettingsSnapshot {
     pub minimize_to_tray: bool,
     pub insertion_behavior: InsertionBehavior,
     pub selected_device_id: Option<String>,
+    pub spoken_language: String,
+    pub output_language: String,
+    pub transcription_provider: String,
     pub shortcut: ShortcutConfig,
     pub active_operation_id: Option<String>,
     pub engine: SupervisorStatus,
@@ -43,6 +46,9 @@ pub struct AppState {
     pub minimize_to_tray: Mutex<bool>,
     pub insertion_behavior: Mutex<InsertionBehavior>,
     pub selected_device_id: Mutex<Option<String>>,
+    pub spoken_language: Mutex<String>,
+    pub output_language: Mutex<String>,
+    pub transcription_provider: Mutex<String>,
     pub shortcut: Mutex<ShortcutConfig>,
     pub active_operation_id: Mutex<Option<String>>,
     next_op_id: AtomicU64,
@@ -56,6 +62,9 @@ impl AppState {
             minimize_to_tray: Mutex::new(true),
             insertion_behavior: Mutex::new(InsertionBehavior::AutoInsert),
             selected_device_id: Mutex::new(None),
+            spoken_language: Mutex::new("auto".to_string()),
+            output_language: Mutex::new("auto".to_string()),
+            transcription_provider: Mutex::new("faster_whisper".to_string()),
             shortcut: Mutex::new(ShortcutConfig {
                 accelerator: DEFAULT_SHORTCUT.to_string(),
                 recording_mode: RecordingMode::Toggle,
@@ -83,6 +92,21 @@ impl AppState {
                 .map(|v| *v)
                 .unwrap_or(InsertionBehavior::AutoInsert),
             selected_device_id: self.selected_device_id.lock().ok().and_then(|v| v.clone()),
+            spoken_language: self
+                .spoken_language
+                .lock()
+                .map(|v| v.clone())
+                .unwrap_or_else(|_| "auto".to_string()),
+            output_language: self
+                .output_language
+                .lock()
+                .map(|v| v.clone())
+                .unwrap_or_else(|_| "auto".to_string()),
+            transcription_provider: self
+                .transcription_provider
+                .lock()
+                .map(|v| v.clone())
+                .unwrap_or_else(|_| "faster_whisper".to_string()),
             shortcut: self
                 .shortcut
                 .lock()

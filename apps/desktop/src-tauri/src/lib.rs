@@ -133,6 +133,94 @@ fn set_minimize_to_tray(state: State<'_, AppState>, enabled: bool) -> bool {
     enabled
 }
 
+#[tauri::command]
+fn set_transcription_preferences(
+    state: State<'_, AppState>,
+    provider_id: String,
+    spoken_language: String,
+    output_language: String,
+) -> Result<(), String> {
+    if let Ok(mut p) = state.transcription_provider.lock() {
+        *p = provider_id;
+    }
+    if let Ok(mut s) = state.spoken_language.lock() {
+        *s = spoken_language;
+    }
+    if let Ok(mut o) = state.output_language.lock() {
+        *o = output_language;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn list_models(
+    state: State<'_, AppState>,
+    models_dir: Option<String>,
+) -> Result<BTreeMap<String, serde_json::Value>, String> {
+    let mut params = BTreeMap::new();
+    if let Some(dir) = models_dir {
+        params.insert("models_dir".to_string(), serde_json::Value::String(dir));
+    }
+    state
+        .supervisor
+        .request("model.list", params, Duration::from_secs(10))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn download_model(
+    state: State<'_, AppState>,
+    model_id: String,
+    user_consent: bool,
+) -> Result<BTreeMap<String, serde_json::Value>, String> {
+    let mut params = BTreeMap::new();
+    params.insert("model_id".to_string(), serde_json::Value::String(model_id));
+    params.insert("user_consent".to_string(), serde_json::Value::Bool(user_consent));
+    state
+        .supervisor
+        .request("model.download", params, Duration::from_secs(10))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn cancel_model_download(
+    state: State<'_, AppState>,
+    model_id: String,
+) -> Result<BTreeMap<String, serde_json::Value>, String> {
+    let mut params = BTreeMap::new();
+    params.insert("model_id".to_string(), serde_json::Value::String(model_id));
+    state
+        .supervisor
+        .request("model.download.cancel", params, Duration::from_secs(5))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn delete_model(
+    state: State<'_, AppState>,
+    model_id: String,
+) -> Result<BTreeMap<String, serde_json::Value>, String> {
+    let mut params = BTreeMap::new();
+    params.insert("model_id".to_string(), serde_json::Value::String(model_id));
+    state
+        .supervisor
+        .request("model.delete", params, Duration::from_secs(10))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn test_transcription_provider(
+    state: State<'_, AppState>,
+    provider_id: String,
+) -> Result<BTreeMap<String, serde_json::Value>, String> {
+    let mut params = BTreeMap::new();
+    params.insert("provider_id".to_string(), serde_json::Value::String(provider_id));
+    state
+        .supervisor
+        .request("provider.test", params, Duration::from_secs(15))
+        .map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
@@ -269,7 +357,13 @@ pub fn run() {
             set_shortcut_config,
             set_insertion_behavior,
             set_default_writing_mode,
-            set_minimize_to_tray
+            set_minimize_to_tray,
+            set_transcription_preferences,
+            list_models,
+            download_model,
+            cancel_model_download,
+            delete_model,
+            test_transcription_provider
         ])
         .build(tauri::generate_context!())
         .expect("error while building JusYap desktop application");

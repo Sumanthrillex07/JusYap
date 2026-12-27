@@ -44,7 +44,13 @@ from jusyap_engine.ipc.protocol import (
     error_response,
     ok_response,
 )
+from jusyap_engine.models.manager import ModelManager
+from jusyap_engine.providers.registry import list_transcription_providers
 from jusyap_engine.transcription import TranscriptionRequest
+from jusyap_engine.transcription.cloud_providers import (
+    make_groq_whisper_provider,
+    make_openai_whisper_provider,
+)
 from jusyap_engine.transcription.faster_whisper_provider import (
     FasterWhisperProvider,
     TranscriptionCancelledError,
@@ -73,6 +79,7 @@ class EngineServer:
         self._cancelled_operations: set[str] = set()
         self._client_info: dict[str, object] = {}
         self._stt = FasterWhisperProvider()
+        self._model_manager = ModelManager(models_dir=self._stt.models_dir)
         self._recorder = SoundDeviceRecorder(
             on_level=self._on_audio_level,
             on_soft_limit=self._on_soft_limit,
@@ -252,6 +259,16 @@ class EngineServer:
         if method == RequestMethod.MODEL_UNLOAD:
             self._stt.unload()
             return ok_response(req.id, {"unloaded": True})
+        if method == RequestMethod.MODEL_LIST:
+            return self._handle_model_list(req)
+        if method == RequestMethod.MODEL_DOWNLOAD:
+            return self._handle_model_download(req)
+        if method == RequestMethod.MODEL_DOWNLOAD_CANCEL:
+            return self._handle_model_download_cancel(req)
+        if method == RequestMethod.MODEL_DELETE:
+            return self._handle_model_delete(req)
+        if method == RequestMethod.PROVIDER_TEST:
+            return self._handle_provider_test(req)
 
         return error_response(
             req.id,
@@ -275,6 +292,7 @@ class EngineServer:
         models_dir = req.params.get("models_dir")
         if isinstance(models_dir, str) and models_dir:
             self._stt.models_dir = Path(models_dir)
+            self._model_manager.set_models_dir(Path(models_dir))
 
         self._client_info = {
             "client_version": client_version,
@@ -363,6 +381,130 @@ class EngineServer:
             {"provider_id": self._stt.provider_id, "model_id": model_id},
         )
         return ok_response(req.id, {"provider_id": self._stt.provider_id, "model_id": model_id})
+
+    def _handle_model_list(self, req: RequestEnvelope) -> ResponseEnvelope:
+        custom_dir = req.params.get("models_dir")
+        if isinstance(custom_dir, str) and custom_dir:
+            self._model_manager.set_models_dir(Path(custom_dir))
+            self._stt.models_dir = Path(custom_dir)
+        data = self._model_manager.list_models()
+        data["providers"] = list_transcription_providers(self._stt)
+        return ok_response(req.id, data)
+
+    def _handle_model_download(self, req: RequestEnvelope) -> ResponseEnvelope:
+        model_id = req.params.get("model_id")
+        consent = bool(req.params.get("user_consent", False))
+        if not isinstance(model_id, str) or not model_id:
+            return error_response(
+                req.id,
+                ErrorCode.INVALID_PARAMS,
+                "model.download requires non-empty string 'model_id'",
+                recoverable=True,
+            )
+        if not consent:
+            return error_response(
+                req.id,
+                ErrorCode.INVALID_PARAMS,
+                "Explicit user_consent=true is required before downloading local models.",
+                recoverable=True,
+            )
+
+        def _worker() -> None:
+            try:
+                self._model_manager.download_model(
+                    model_id,
+                    on_progress=lambda payload: self.emit_event(
+                        EventName.MODEL_DOWNLOAD_PROGRESS, payload
+                    ),
+                )
+            except Exception as exc:
+                logger.warning("Model download failed for '%s': %s", model_id, exc)
+                self.emit_event(
+                    EventName.ENGINE_ERROR,
+                    {
+                        "code": ErrorCode.MODEL_DOWNLOAD_FAILED.value,
+                        "message": str(exc),
+                        "recoverable": True,
+                    },
+                )
+
+        threading.Thread(target=_worker, name=f"jusyap-dl-{model_id}", daemon=True).start()
+        return ok_response(req.id, {"model_id": model_id, "started": True})
+
+    def _handle_model_download_cancel(self, req: RequestEnvelope) -> ResponseEnvelope:
+        model_id = req.params.get("model_id")
+        if not isinstance(model_id, str) or not model_id:
+            return error_response(
+                req.id,
+                ErrorCode.INVALID_PARAMS,
+                "model.download.cancel requires string 'model_id'",
+                recoverable=True,
+            )
+        cancelled = self._model_manager.cancel_download(model_id)
+        return ok_response(req.id, {"model_id": model_id, "cancelled": cancelled})
+
+    def _handle_model_delete(self, req: RequestEnvelope) -> ResponseEnvelope:
+        model_id = req.params.get("model_id")
+        if not isinstance(model_id, str) or not model_id:
+            return error_response(
+                req.id,
+                ErrorCode.INVALID_PARAMS,
+                "model.delete requires string 'model_id'",
+                recoverable=True,
+            )
+        if self._stt.loaded_model_id == model_id:
+            self._stt.unload()
+        try:
+            deleted = self._model_manager.delete_model(model_id)
+        except ValueError as exc:
+            return error_response(req.id, ErrorCode.INVALID_PARAMS, str(exc), recoverable=True)
+        return ok_response(req.id, {"model_id": model_id, "deleted": deleted})
+
+    def _handle_provider_test(self, req: RequestEnvelope) -> ResponseEnvelope:
+        provider_id = req.params.get("provider_id")
+        api_key = req.params.get("api_key")
+        key_str = api_key if isinstance(api_key, str) else None
+        if provider_id == "faster_whisper":
+            ok = self._stt.is_available()
+            return ok_response(
+                req.id,
+                {
+                    "ok": ok,
+                    "provider_id": provider_id,
+                    "message": "faster-whisper is installed and ready."
+                    if ok
+                    else "faster-whisper is not installed.",
+                },
+            )
+        if provider_id == "openai_whisper":
+            result = make_openai_whisper_provider().test_connection(api_key=key_str)
+            result["provider_id"] = provider_id
+            return ok_response(req.id, result)
+        if provider_id == "groq_whisper":
+            result = make_groq_whisper_provider().test_connection(api_key=key_str)
+            result["provider_id"] = provider_id
+            return ok_response(req.id, result)
+        if provider_id == "whisper_cpp":
+            from jusyap_engine.transcription.whisper_cpp_provider import WhisperCppProvider
+
+            wc = WhisperCppProvider()
+            ok = wc.is_available()
+            return ok_response(
+                req.id,
+                {
+                    "ok": ok,
+                    "provider_id": provider_id,
+                    "message": "whisper-cli detected."
+                    if ok
+                    else "whisper-cli binary not found on PATH.",
+                },
+            )
+        return error_response(
+            req.id,
+            ErrorCode.INVALID_PARAMS,
+            f"Unknown transcription provider '{provider_id}'",
+            recoverable=True,
+        )
 
     def _handle_recording_start(self, req: RequestEnvelope) -> ResponseEnvelope:
         op_id = req.params.get("operation_id")
