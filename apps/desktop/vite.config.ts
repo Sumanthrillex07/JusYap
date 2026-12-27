@@ -25,6 +25,7 @@ export default defineConfig({
       input: {
         main: path.resolve(__dirname, "index.html"),
         widget: path.resolve(__dirname, "widget.html"),
+        transform: path.resolve(__dirname, "transform.html"),
       },
     },
   },

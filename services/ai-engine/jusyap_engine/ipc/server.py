@@ -58,6 +58,10 @@ from jusyap_engine.enhancement.providers import (
     list_enhancement_provider_specs,
     test_enhancement_provider,
 )
+from jusyap_engine.enhancement.transform import (
+    TransformRequest,
+    transform_with_explicit_fallback,
+)
 from jusyap_engine.models.manager import ModelManager
 from jusyap_engine.providers.registry import list_transcription_providers
 from jusyap_engine.transcription import TranscriptionRequest
@@ -300,6 +304,8 @@ class EngineServer:
             return self._handle_provider_test(req)
         if method == RequestMethod.ENHANCEMENT_ENHANCE:
             return self._handle_enhancement_enhance(req)
+        if method == RequestMethod.TRANSFORM_RUN:
+            return self._handle_transform_run(req)
 
         return error_response(
             req.id,
@@ -645,6 +651,94 @@ class EngineServer:
         self.emit_event(EventName.ENHANCEMENT_COMPLETED, payload, operation_id=op_id)
         return ok_response(req.id, payload)
 
+    def _handle_transform_run(self, req: RequestEnvelope) -> ResponseEnvelope:
+        op_id = req.params.get("operation_id")
+        selected_text = req.params.get("selected_text")
+        instruction = req.params.get("instruction")
+        primary_provider = req.params.get("provider_id")
+        mode_raw = req.params.get("writing_mode", "smart")
+
+        if not all(isinstance(v, str) and v for v in (op_id, primary_provider)):
+            return error_response(
+                req.id,
+                ErrorCode.INVALID_PARAMS,
+                "transform.run requires non-empty string 'operation_id' and 'provider_id'",
+                recoverable=True,
+            )
+        if not isinstance(selected_text, str) or not selected_text.strip():
+            return error_response(
+                req.id,
+                ErrorCode.INVALID_PARAMS,
+                "transform.run requires non-empty string 'selected_text'",
+                recoverable=True,
+            )
+        if not isinstance(instruction, str) or not instruction.strip():
+            return error_response(
+                req.id,
+                ErrorCode.INVALID_PARAMS,
+                "transform.run requires non-empty string 'instruction'",
+                recoverable=True,
+            )
+        try:
+            writing_mode = WritingMode(str(mode_raw))
+        except ValueError:
+            writing_mode = WritingMode.SMART
+
+        if self._is_cancelled(op_id):
+            return error_response(req.id, ErrorCode.CANCELLED, "Operation cancelled.", recoverable=True)
+
+        primary_model = req.params.get("model_id")
+        primary_key = req.params.get("api_key")
+        primary_url = req.params.get("base_url")
+        fallback_provider = req.params.get("fallback_provider_id")
+        fallback_model = req.params.get("fallback_model_id")
+        fallback_key = req.params.get("fallback_api_key")
+        fallback_url = req.params.get("fallback_base_url")
+        output_lang = req.params.get("output_language")
+        dict_entries = parse_dictionary_entries(req.params.get("dictionary_entries"))
+
+        t_req = TransformRequest(
+            operation_id=op_id,
+            selected_text=selected_text,
+            instruction=instruction,
+            writing_mode=writing_mode,
+            output_language=output_lang if isinstance(output_lang, str) else None,
+        )
+        try:
+            res = transform_with_explicit_fallback(
+                t_req,
+                primary_provider=primary_provider,
+                primary_model=primary_model if isinstance(primary_model, str) and primary_model else None,
+                primary_api_key=primary_key if isinstance(primary_key, str) else None,
+                primary_base_url=primary_url if isinstance(primary_url, str) and primary_url else None,
+                fallback_provider=fallback_provider if isinstance(fallback_provider, str) and fallback_provider else None,
+                fallback_model=fallback_model if isinstance(fallback_model, str) and fallback_model else None,
+                fallback_api_key=fallback_key if isinstance(fallback_key, str) else None,
+                fallback_base_url=fallback_url if isinstance(fallback_url, str) and fallback_url else None,
+                dictionary_entries=dict_entries,
+            )
+        except Exception as exc:
+            return error_response(
+                req.id,
+                ErrorCode.ENHANCEMENT_FAILED,
+                str(exc),
+                recoverable=True,
+                details={"original_text": selected_text},
+            )
+
+        return ok_response(
+            req.id,
+            {
+                "operation_id": op_id,
+                "original_text": res.original_text,
+                "instruction": res.instruction,
+                "transformed_text": res.transformed_text,
+                "provider_id": res.provider_id,
+                "model_id": res.model_id,
+                "used_fallback": res.used_fallback,
+            },
+        )
+
     def _handle_recording_start(self, req: RequestEnvelope) -> ResponseEnvelope:
         op_id = req.params.get("operation_id")
         if not isinstance(op_id, str) or not op_id:
@@ -678,6 +772,7 @@ class EngineServer:
         enh_fb_provider = req.params.get("enhancement_fallback_provider")
         enh_fb_api_key = req.params.get("enhancement_fallback_api_key")
         dict_entries = parse_dictionary_entries(req.params.get("dictionary_entries"))
+        purpose = str(req.params.get("purpose", "dictation"))
         app_context = req.params.get("app_context")
         app_name = app_context.get("app_name") if isinstance(app_context, dict) else None
 
@@ -711,6 +806,7 @@ class EngineServer:
                 "enhancement_fallback_provider": enh_fb_provider if isinstance(enh_fb_provider, str) and enh_fb_provider else None,
                 "enhancement_fallback_api_key": enh_fb_api_key if isinstance(enh_fb_api_key, str) else None,
                 "dictionary_entries": dict_entries,
+                "purpose": purpose,
                 "app_name": app_name if isinstance(app_name, str) else None,
             }
 
@@ -841,6 +937,7 @@ class EngineServer:
             )
 
             writing_mode_hint = str(meta.get("writing_mode", "smart"))
+            purpose = str(meta.get("purpose", "dictation"))
             raw_dict = meta.get("dictionary_entries")
             dict_entries = raw_dict if isinstance(raw_dict, list) else []
             # Stage 1 (Pre-STT): concise budgeted vocabulary hint for Whisper-compatible providers.
@@ -976,6 +1073,12 @@ class EngineServer:
                 return
 
             if self._is_cancelled(op_id):
+                return
+
+            # Voice instruction mode: return the transcribed instruction without dictation
+            # enhancement or auto-insertion into the active app.
+            if purpose == "transform_instruction":
+                logger.info("Instruction transcription completed for '%s' (chars=%d)", op_id, len(final_text))
                 return
 
             writing_mode_str = str(meta.get("writing_mode", "smart"))

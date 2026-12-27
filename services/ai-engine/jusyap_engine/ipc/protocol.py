@@ -49,6 +49,7 @@ class RequestMethod(StrEnum):
     OPERATION_CANCEL = "operation.cancel"
     TRANSCRIPTION_TRANSCRIBE = "transcription.transcribe"
     ENHANCEMENT_ENHANCE = "enhancement.enhance"
+    TRANSFORM_RUN = "transform.run"
     MODEL_LIST = "model.list"
     MODEL_LOAD = "model.load"
     MODEL_UNLOAD = "model.unload"

@@ -290,22 +290,26 @@ impl ClipboardTextInserter {
         }
     }
 
+    #[cfg(target_os = "windows")]
+    fn trigger_shortcut_vk(modifier_vk: u16, key_vk: u16) -> Result<(), InsertionError> {
+        Self::release_held_modifiers();
+        Self::send_key(modifier_vk, false, false)?;
+        thread::sleep(Duration::from_millis(20));
+        Self::send_key(key_vk, false, false)?;
+        thread::sleep(Duration::from_millis(25));
+        let up_k = Self::send_key(key_vk, true, false);
+        thread::sleep(Duration::from_millis(15));
+        let up_m = Self::send_key(modifier_vk, true, false);
+        up_k?;
+        up_m?;
+        Ok(())
+    }
+
     fn trigger_paste_shortcut() -> Result<(), InsertionError> {
         #[cfg(target_os = "windows")]
         {
             use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_CONTROL, VK_V};
-
-            Self::release_held_modifiers();
-            Self::send_key(VK_CONTROL, false, false)?;
-            thread::sleep(Duration::from_millis(20));
-            Self::send_key(VK_V, false, false)?;
-            thread::sleep(Duration::from_millis(25));
-            let up_v = Self::send_key(VK_V, true, false);
-            thread::sleep(Duration::from_millis(15));
-            let up_ctrl = Self::send_key(VK_CONTROL, true, false);
-            up_v?;
-            up_ctrl?;
-            Ok(())
+            Self::trigger_shortcut_vk(VK_CONTROL, VK_V)
         }
 
         #[cfg(target_os = "macos")]
@@ -327,6 +331,119 @@ impl ClipboardTextInserter {
         {
             Err(InsertionError::Failed(
                 "Clipboard paste simulation is not implemented for this OS.".to_string(),
+            ))
+        }
+    }
+
+    /// Capture ONLY the currently selected text from an external app window without
+    /// permanently altering or reading unrelated clipboard content.
+    ///
+    /// Returns:
+    /// - `Ok(Some(text))` when a new selection was copied cleanly.
+    /// - `Ok(None)` when the selection is empty or the app blocked copying.
+    /// - `Err(reason)` when the target window is elevated (UIPI) or unavailable.
+    pub fn capture_selection(target_hwnd: Option<isize>) -> Result<Option<String>, InsertionError> {
+        #[cfg(target_os = "windows")]
+        {
+            use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_C, VK_CONTROL};
+
+            let _fg = Self::prepare_windows_target(target_hwnd)
+                .map_err(|notice| InsertionError::Failed(notice))?;
+
+            let mut clipboard = Clipboard::new()
+                .map_err(|e| InsertionError::Failed(format!("clipboard open: {e}")))?;
+            let previous_text = clipboard.get_text().ok();
+            let seq_before = Self::clipboard_sequence_number();
+
+            Self::trigger_shortcut_vk(VK_CONTROL, VK_C)?;
+
+            // Poll clipboard sequence number instead of blindly reading stale clipboard data.
+            let mut changed = false;
+            let mut waited_ms = 0u64;
+            while waited_ms < 380 {
+                if Self::clipboard_sequence_number() != seq_before {
+                    changed = true;
+                    break;
+                }
+                thread::sleep(Duration::from_millis(20));
+                waited_ms += 20;
+            }
+
+            if !changed {
+                return Ok(None);
+            }
+
+            let copied = clipboard.get_text().ok().filter(|s| !s.is_empty());
+
+            // Immediately restore previous text clipboard content (never leave user's
+            // selection clobbering what they previously copied).
+            if let Some(prev) = previous_text {
+                let _ = Self::write_clipboard_with_retry(&mut clipboard, &prev);
+            }
+
+            Ok(copied)
+        }
+
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = target_hwnd;
+            Err(InsertionError::Failed(
+                "Selection capture is not implemented for this OS yet.".to_string(),
+            ))
+        }
+    }
+
+    /// Replace the selection in the exact saved target window only.
+    /// Refuses to paste into an unrelated or closed window.
+    pub fn replace_selection_in(
+        target_hwnd: isize,
+        text: &str,
+    ) -> Result<InsertionOutcome, InsertionError> {
+        #[cfg(target_os = "windows")]
+        {
+            use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsWindow};
+
+            let target = target_hwnd as windows_sys::Win32::Foundation::HWND;
+            if target.is_null() || unsafe { IsWindow(target) } == 0 {
+                let mut cb = Clipboard::new()
+                    .map_err(|e| InsertionError::Failed(format!("clipboard open: {e}")))?;
+                Self::write_clipboard_with_retry(&mut cb, text)?;
+                return Ok(InsertionOutcome {
+                    strategy: InsertionStrategy::ClipboardOnly,
+                    message: Some("Target window closed — copied result, press Ctrl+V".to_string()),
+                });
+            }
+
+            let focused = Self::focus_window(target);
+            if !focused || unsafe { GetForegroundWindow() } != target {
+                let mut cb = Clipboard::new()
+                    .map_err(|e| InsertionError::Failed(format!("clipboard open: {e}")))?;
+                Self::write_clipboard_with_retry(&mut cb, text)?;
+                return Ok(InsertionOutcome {
+                    strategy: InsertionStrategy::ClipboardOnly,
+                    message: Some("Could not refocus original app — copied, press Ctrl+V".to_string()),
+                });
+            }
+
+            if Self::is_target_blocked_by_uipi(target) {
+                let mut cb = Clipboard::new()
+                    .map_err(|e| InsertionError::Failed(format!("clipboard open: {e}")))?;
+                Self::write_clipboard_with_retry(&mut cb, text)?;
+                return Ok(InsertionOutcome {
+                    strategy: InsertionStrategy::ClipboardOnly,
+                    message: Some("App runs as Admin — copied, press Ctrl+V".to_string()),
+                });
+            }
+
+            Self::new().insert_into(text, InsertionBehavior::AutoInsert, Some(target_hwnd))
+        }
+
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = target_hwnd;
+            let _ = text;
+            Err(InsertionError::Failed(
+                "Selection replacement is not implemented for this OS yet.".to_string(),
             ))
         }
     }

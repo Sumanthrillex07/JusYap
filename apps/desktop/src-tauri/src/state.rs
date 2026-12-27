@@ -4,6 +4,7 @@ use crate::context::mapping::{default_mappings, AppModeMapping};
 use crate::insertion::InsertionBehavior;
 use crate::ipc::supervisor::{EngineSupervisor, SupervisorStatus};
 use crate::storage::{HistoryMode, HistoryStore};
+use crate::transform::TransformSession;
 use crate::widget::WidgetPreferences;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -21,6 +22,11 @@ pub const DEFAULT_SHORTCUT: &str = "Control+Shift+Space";
 pub const DEFAULT_PASTE_LAST_SHORTCUT: &str = "CommandOrControl+Alt+V";
 #[cfg(not(target_os = "macos"))]
 pub const DEFAULT_PASTE_LAST_SHORTCUT: &str = "Control+Alt+V";
+
+#[cfg(target_os = "macos")]
+pub const DEFAULT_TRANSFORM_SHORTCUT: &str = "CommandOrControl+Alt+T";
+#[cfg(not(target_os = "macos"))]
+pub const DEFAULT_TRANSFORM_SHORTCUT: &str = "Control+Alt+T";
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -49,6 +55,7 @@ pub struct SettingsSnapshot {
     pub fallback_enhancement_provider: Option<String>,
     pub shortcut: ShortcutConfig,
     pub paste_last_shortcut: String,
+    pub transform_shortcut: String,
     pub widget: WidgetPreferences,
     pub app_mappings: Vec<AppModeMapping>,
     pub history_mode: HistoryMode,
@@ -73,6 +80,8 @@ pub struct AppState {
     pub fallback_enhancement_provider: Mutex<Option<String>>,
     pub shortcut: Mutex<ShortcutConfig>,
     pub paste_last_shortcut: Mutex<String>,
+    pub transform_shortcut: Mutex<String>,
+    pub transform_session: Mutex<TransformSession>,
     pub last_transcript: Mutex<Option<String>>,
     pub widget: Mutex<WidgetPreferences>,
     pub app_mappings: Mutex<Vec<AppModeMapping>>,
@@ -118,6 +127,8 @@ impl AppState {
                 recording_mode: RecordingMode::Toggle,
             }),
             paste_last_shortcut: Mutex::new(DEFAULT_PASTE_LAST_SHORTCUT.to_string()),
+            transform_shortcut: Mutex::new(DEFAULT_TRANSFORM_SHORTCUT.to_string()),
+            transform_session: Mutex::new(TransformSession::default()),
             last_transcript: Mutex::new(None),
             widget: Mutex::new(WidgetPreferences::default()),
             app_mappings: Mutex::new(default_mappings()),
@@ -189,6 +200,11 @@ impl AppState {
                 .lock()
                 .map(|s| s.clone())
                 .unwrap_or_else(|_| DEFAULT_PASTE_LAST_SHORTCUT.to_string()),
+            transform_shortcut: self
+                .transform_shortcut
+                .lock()
+                .map(|s| s.clone())
+                .unwrap_or_else(|_| DEFAULT_TRANSFORM_SHORTCUT.to_string()),
             widget: self.widget.lock().map(|w| w.clone()).unwrap_or_default(),
             app_mappings: self
                 .app_mappings

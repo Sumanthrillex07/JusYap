@@ -7,7 +7,7 @@
 A free, open-source, voice-first AI desktop app for **Windows x64** *(macOS and Linux coming in a future release)*.  
 Press a shortcut, speak naturally in any language, and watch clean, ready-to-send text appear right at your cursor — **no accounts, no subscriptions, and zero permanent audio storage.**
 
-[**Website**](https://jusyap.vercel.app) · [**Download v0.1.9**](https://github.com/Sumanthrillex07/JusYap/releases/tag/v0.1.9) · [**All Releases**](https://github.com/Sumanthrillex07/JusYap/releases) · [**Documentation**](docs/ARCHITECTURE.md)
+[**Website**](https://jusyap.vercel.app) · [**Download v0.1.10**](https://github.com/Sumanthrillex07/JusYap/releases/tag/v0.1.10) · [**All Releases**](https://github.com/Sumanthrillex07/JusYap/releases) · [**Documentation**](docs/ARCHITECTURE.md)
 
 [![CI](https://github.com/Sumanthrillex07/JusYap/actions/workflows/ci.yml/badge.svg)](https://github.com/Sumanthrillex07/JusYap/actions/workflows/ci.yml)
 [![Release Build](https://github.com/Sumanthrillex07/JusYap/actions/workflows/release.yml/badge.svg)](https://github.com/Sumanthrillex07/JusYap/actions/workflows/release.yml)
@@ -18,14 +18,14 @@ Press a shortcut, speak naturally in any language, and watch clean, ready-to-sen
 
 ---
 
-## Download (`v0.1.9`)
+## Download (`v0.1.10`)
 
 Standalone installers — **no Python installation required.**
 
 | Platform | Download | Notes |
 |---|---|---|
-| **Windows x64 (NSIS)** | [**`JusYap_0.1.9_x64-setup.exe`**](https://github.com/Sumanthrillex07/JusYap/releases/download/v0.1.9/JusYap_0.1.9_x64-setup.exe) | **Recommended.** Unsigned `v0.1.x` build — if SmartScreen warns, click **More info → Run anyway**. |
-| **Windows x64 (MSI)** | [**`JusYap_0.1.9_x64_en-US.msi`**](https://github.com/Sumanthrillex07/JusYap/releases/download/v0.1.9/JusYap_0.1.9_x64_en-US.msi) | Alternative enterprise/MSI installer for Windows 10/11 x64. |
+| **Windows x64 (NSIS)** | [**`JusYap_0.1.10_x64-setup.exe`**](https://github.com/Sumanthrillex07/JusYap/releases/download/v0.1.10/JusYap_0.1.10_x64-setup.exe) | **Recommended.** Unsigned `v0.1.x` build — if SmartScreen warns, click **More info → Run anyway**. |
+| **Windows x64 (MSI)** | [**`JusYap_0.1.10_x64_en-US.msi`**](https://github.com/Sumanthrillex07/JusYap/releases/download/v0.1.10/JusYap_0.1.10_x64_en-US.msi) | Alternative enterprise/MSI installer for Windows 10/11 x64. |
 
 > **macOS** and **Linux** support are planned for a future release.
 
@@ -50,6 +50,7 @@ Standalone installers — **no Python installation required.**
 |---|---|---|
 | Start / Stop Dictation | `Ctrl+Shift+Space` | Yes (**Shortcuts** → presets & custom) |
 | Paste Last Transcript | `Ctrl+Alt+V` | Yes (**Shortcuts** → conflict checked) |
+| Transform Selected Text | `Ctrl+Alt+T` | Yes (**Shortcuts** → conflict checked) |
 
 ---
 
@@ -70,6 +71,7 @@ Standalone installers — **no Python installation required.**
 - **Resilient cursor pasting** — per-operation saved target `HWND` restoration (`SW_RESTORE` + `BringWindowToTop` + `SetForegroundWindow`), UIPI elevation detection, modifier-release waiting with `Alt`/`Win` mask, scan-code `Ctrl+V` synthesis, `1.5s–2.2s` sequence-guarded clipboard restore, and honest `Copied · press Ctrl+V` / `Copied (Admin app) · Ctrl+V` fallback feedback.
 - **Recent Transcripts (Last 10) + System Tray** — last 10 final transcripts persisted locally in SQLite across restarts (saved *before* insertion so nothing is ever lost), accessible from the **Recent** tab (**Copy / Paste / Delete / Paste Latest / Clear All**), the tray **Recent Transcripts** submenu, and **`Ctrl+Alt+V`**.
 - **Personal Dictionary** — teach JusYap your names, products, acronyms, and technical terms (`lang graph → LangGraph`, `pg vector → pgvector`). Stored locally in SQLite with preset & custom categories, search, enable/disable toggles, and JSON import/export. Integrates across the pipeline: budgeted pre-STT vocabulary hints (`groq_whisper`, `openai_whisper`, `faster_whisper`), boundary-safe deterministic single-pass replacement (works even when AI enhancement is off, skipping case-only single-word edits in `Developer` mode), relevance-filtered AI enhancement context (capped at 15 entries), and a gentle post-enhancement safety check.
+- **Voice-Powered Text Transformation (`Ctrl+Alt+T`)** — select text in any Windows app, press `Ctrl+Alt+T`, speak (or type) an open-ended instruction (*"make this polite"*, *"convert to bullet points"*, *"write as a git commit message"*), review the result with a compact **`Result` / `Original`** toggle inside a dedicated floating window, and click **Replace**, **Copy**, **Try again**, or **Cancel**. Uses `GetClipboardSequenceNumber()` to detect empty selections safely without reading stale clipboard data, restores previous text clipboards *(note: non-text items like images/files may be replaced when simulating `Ctrl+C`)*, integrates relevant Personal Dictionary entries, and **never persists** selected text, instructions, or transformed results.
 
 ---
 
@@ -182,7 +184,7 @@ See [Development Guide](docs/DEVELOPMENT.md) and [Build & Release](docs/BUILD_AN
 - [x] **Phase 5:** Signature floating widget (`widget.html`), 10 states, real RMS waveform, multi-monitor, zero DWM ghost border
 - [x] **Phase 6:** Native `ApplicationContextProvider`, browser title matching, editable app-to-mode mappings, hardened Win32 cursor insertion
 - [x] **Phase 7:** 11-section Settings UI (incl. **Recent**), 10-screen Onboarding, SQLite recent-10 + optional History
-- [x] **Phase 8:** Public **`v0.1.9`** release — Windows x64 `.exe`/`.msi`, live marketing site ([jusyap.vercel.app](https://jusyap.vercel.app)), UTF-8 multilingual stdio, **`Ctrl+Alt+V`** paste-last shortcut, and **Personal Dictionary**
+- [x] **Phase 8:** Public **`v0.1.10`** release — Windows x64 `.exe`/`.msi`, live marketing site ([jusyap.vercel.app](https://jusyap.vercel.app)), UTF-8 multilingual stdio, **`Ctrl+Alt+V`** paste-last shortcut, **Personal Dictionary**, and **Voice-Powered Text Transformation (`Ctrl+Alt+T`)**
 - [ ] **Future:** macOS and Linux support
 
 ---

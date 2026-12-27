@@ -119,5 +119,7 @@ describe("JusYap Phase 1 Settings Shell", () => {
     fireEvent.click(screen.getByRole("button", { name: "Shortcuts" }));
     expect(screen.getByText("Paste Last Transcript Shortcut")).toBeInTheDocument();
     expect(screen.getByLabelText("Paste-last accelerator")).toHaveValue("Control+Alt+V");
+    expect(screen.getByText("Transform Selected Text Shortcut")).toBeInTheDocument();
+    expect(screen.getByLabelText("Transform accelerator")).toHaveValue("Control+Alt+T");
   });
 });

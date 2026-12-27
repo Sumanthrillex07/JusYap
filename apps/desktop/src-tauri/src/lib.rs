@@ -14,6 +14,7 @@ pub mod ipc;
 pub mod shortcuts;
 pub mod state;
 pub mod storage;
+pub mod transform;
 pub mod tray;
 pub mod widget;
 
@@ -129,6 +130,72 @@ fn set_shortcut_config(app: tauri::AppHandle, config: ShortcutConfig) -> Result<
 #[tauri::command]
 fn set_paste_last_shortcut(app: tauri::AppHandle, accelerator: String) -> Result<String, String> {
     shortcuts::update_paste_last_shortcut(&app, accelerator)
+}
+
+#[tauri::command]
+fn set_transform_shortcut(app: tauri::AppHandle, accelerator: String) -> Result<String, String> {
+    shortcuts::update_transform_shortcut(&app, accelerator)
+}
+
+#[tauri::command]
+fn transform_get_state(state: State<'_, AppState>) -> transform::TransformSession {
+    state
+        .transform_session
+        .lock()
+        .map(|s| s.clone())
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+fn transform_set_selected_text(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    text: String,
+) -> transform::TransformSession {
+    let snapshot = {
+        let mut guard = state.transform_session.lock().expect("transform mutex poisoned");
+        guard.selected_text = text;
+        guard.error = None;
+        guard.clone()
+    };
+    transform::emit_transform_state(&app, &snapshot);
+    snapshot
+}
+
+#[tauri::command]
+async fn transform_start_recording(app: tauri::AppHandle) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || transform::start_instruction_recording(&app))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn transform_stop_recording(app: tauri::AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || transform::stop_instruction_recording(&app))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn transform_submit_instruction(
+    app: tauri::AppHandle,
+    instruction: String,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || transform::run_transform_ai(&app, instruction))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn transform_replace(app: tauri::AppHandle) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || transform::replace_selection(&app))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn transform_cancel(app: tauri::AppHandle) {
+    transform::cancel_transform(&app);
 }
 
 #[tauri::command]
@@ -682,7 +749,19 @@ pub fn run() {
             // Forward engine IPC events to frontend webviews and handle insertion requests.
             let emit_handle = handle.clone();
             state.supervisor.set_event_callback(Arc::new(move |ev| {
-                if ev.event == "recording.started" {
+                let is_transform_op = ev.operation_id.as_deref().is_some_and(|op_id| {
+                    emit_handle
+                        .try_state::<AppState>()
+                        .and_then(|s| {
+                            s.transform_session
+                                .lock()
+                                .ok()
+                                .map(|t| t.operation_id.as_deref() == Some(op_id))
+                        })
+                        .unwrap_or(false)
+                });
+
+                if ev.event == "recording.started" && !is_transform_op {
                     let (prefs, target_hwnd) = emit_handle
                         .try_state::<AppState>()
                         .map(|s| {
@@ -698,6 +777,37 @@ pub fn run() {
                     let _ = emit_handle.run_on_main_thread(move || {
                         widget::show_and_position_widget_for(&w_handle, &prefs, target_hwnd);
                     });
+                }
+                if ev.event == "transcription.completed" && is_transform_op {
+                    let transcript = ev
+                        .payload
+                        .get("transcript")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let t_handle = emit_handle.clone();
+                    std::thread::spawn(move || {
+                        let _ = transform::run_transform_ai(&t_handle, transcript);
+                    });
+                    let _ = emit_handle.emit("ipc://event", ev);
+                    return;
+                }
+                if ev.event == "engine.error" && is_transform_op {
+                    let err_msg = ev
+                        .payload
+                        .get("message")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("Transformation instruction failed")
+                        .to_string();
+                    if let Some(s) = emit_handle.try_state::<AppState>() {
+                        if let Ok(mut guard) = s.transform_session.lock() {
+                            guard.phase = transform::TransformPhase::Error;
+                            guard.error = Some(err_msg);
+                            transform::emit_transform_state(&emit_handle, &guard);
+                        }
+                    }
+                    let _ = emit_handle.emit("ipc://event", ev);
+                    return;
                 }
                 if matches!(
                     ev.event.as_str(),
@@ -715,12 +825,14 @@ pub fn run() {
                                     targets.remove(op_id);
                                 }
                             }
-                            let hide_delay = if ev.event == "operation.cancelled" {
-                                1050
-                            } else {
-                                3700
-                            };
-                            widget::schedule_hide_widget(emit_handle.clone(), hide_delay);
+                            if !is_transform_op {
+                                let hide_delay = if ev.event == "operation.cancelled" {
+                                    1050
+                                } else {
+                                    3700
+                                };
+                                widget::schedule_hide_widget(emit_handle.clone(), hide_delay);
+                            }
                         }
                     }
                 }
@@ -895,6 +1007,14 @@ pub fn run() {
             cancel_operation,
             set_shortcut_config,
             set_paste_last_shortcut,
+            set_transform_shortcut,
+            transform_get_state,
+            transform_set_selected_text,
+            transform_start_recording,
+            transform_stop_recording,
+            transform_submit_instruction,
+            transform_replace,
+            transform_cancel,
             paste_last_transcript,
             set_insertion_behavior,
             set_default_writing_mode,

@@ -68,6 +68,32 @@ export interface DictionaryImportResult {
   errors: string[];
 }
 
+export type TransformPhase =
+  | "idle"
+  | "capturing_selection"
+  | "selection_captured"
+  | "recording_instruction"
+  | "transcribing_instruction"
+  | "processing_transformation"
+  | "preview_ready"
+  | "replacing_selection"
+  | "success"
+  | "error"
+  | "cancelled";
+
+export interface TransformSession {
+  phase: TransformPhase;
+  operation_id: string | null;
+  target_hwnd: number | null;
+  target_app_name: string | null;
+  selected_text: string;
+  instruction: string;
+  transformed_text: string;
+  message: string | null;
+  error: string | null;
+  can_replace: boolean;
+}
+
 export interface WidgetPreferences {
   position: WidgetPosition;
   size: WidgetSize;
@@ -162,6 +188,7 @@ export interface SettingsSnapshot {
   fallback_enhancement_provider: string | null;
   shortcut: ShortcutConfig;
   paste_last_shortcut: string;
+  transform_shortcut: string;
   widget: WidgetPreferences;
   app_mappings: AppModeMapping[];
   history_mode: HistoryMode;
@@ -226,6 +253,19 @@ export const desktopApi = {
     invokeCommand<ShortcutConfig>("set_shortcut_config", { config }),
   setPasteLastShortcut: (accelerator: string) =>
     invokeCommand<string>("set_paste_last_shortcut", { accelerator }),
+  setTransformShortcut: (accelerator: string) =>
+    invokeCommand<string>("set_transform_shortcut", { accelerator }),
+  transformGetState: () =>
+    invokeCommand<TransformSession>("transform_get_state"),
+  transformSetSelectedText: (text: string) =>
+    invokeCommand<TransformSession>("transform_set_selected_text", { text }),
+  transformStartRecording: () =>
+    invokeCommand<string>("transform_start_recording"),
+  transformStopRecording: () => invokeCommand<void>("transform_stop_recording"),
+  transformSubmitInstruction: (instruction: string) =>
+    invokeCommand<string>("transform_submit_instruction", { instruction }),
+  transformReplace: () => invokeCommand<string>("transform_replace"),
+  transformCancel: () => invokeCommand<void>("transform_cancel"),
   pasteLastTranscript: () => invokeCommand<string>("paste_last_transcript"),
   listRecentTranscripts: () =>
     invokeCommand<RecentTranscript[]>("list_recent_transcripts"),

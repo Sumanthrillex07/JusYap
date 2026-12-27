@@ -149,6 +149,8 @@ export function App() {
   const [shortcutAccel, setShortcutAccel] = useState("Control+Shift+Space");
   const [pasteLastAccel, setPasteLastAccel] = useState("Control+Alt+V");
   const [pasteLastMessage, setPasteLastMessage] = useState<string | null>(null);
+  const [transformAccel, setTransformAccel] = useState("Control+Alt+T");
+  const [transformShortcutMessage, setTransformShortcutMessage] = useState<string | null>(null);
   const [recordingMode, setRecordingMode] = useState<RecordingMode>("toggle");
   const [devices, setDevices] = useState<AudioDeviceInfo[]>([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState<string>("");
@@ -208,6 +210,7 @@ export function App() {
       setInsertionBehavior(snapshot.insertion_behavior);
       setShortcutAccel(snapshot.shortcut.accelerator);
       setPasteLastAccel(snapshot.paste_last_shortcut);
+      setTransformAccel(snapshot.transform_shortcut);
       setRecordingMode(snapshot.shortcut.recording_mode);
       setSelectedDeviceId(snapshot.selected_device_id ?? "");
       setTranscriptionProvider(snapshot.transcription_provider);
@@ -422,6 +425,21 @@ export function App() {
       setPasteLastMessage("Paste-last shortcut saved.");
     } catch (err) {
       setPasteLastMessage(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleSaveTransformShortcut = async () => {
+    setTransformShortcutMessage(null);
+    if (!inTauri) {
+      setTransformShortcutMessage("Shortcut changes apply inside the Tauri desktop app.");
+      return;
+    }
+    try {
+      const saved = await desktopApi.setTransformShortcut(transformAccel.trim());
+      setTransformAccel(saved);
+      setTransformShortcutMessage("Transform shortcut saved.");
+    } catch (err) {
+      setTransformShortcutMessage(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -1252,6 +1270,66 @@ export function App() {
               </div>
               {pasteLastMessage ? (
                 <p className="text-xs text-[var(--jy-text-secondary)]">{pasteLastMessage}</p>
+              ) : null}
+            </section>
+
+            <section className="jy-card p-5 space-y-4">
+              <div>
+                <h2 className="text-sm font-semibold">Transform Selected Text Shortcut</h2>
+                <p className="text-xs text-[var(--jy-text-secondary)]">
+                  Captures selected text in any app, lets you speak (or type) an instruction,
+                  previews the result, and replaces only when you approve.
+                </p>
+              </div>
+
+              <label className="block space-y-1.5 text-xs">
+                <span className="font-medium text-[var(--jy-text-secondary)]">
+                  Transform accelerator
+                </span>
+                <input
+                  type="text"
+                  value={transformAccel}
+                  onChange={(e) => setTransformAccel(e.target.value)}
+                  className="w-full rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] bg-[var(--jy-bg)] px-3 py-2 font-code text-xs"
+                />
+              </label>
+
+              <div className="flex flex-wrap gap-1.5">
+                {["Control+Alt+T", "Control+Shift+E"].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setTransformAccel(preset)}
+                    className="rounded-[var(--jy-radius-pill)] border border-[var(--jy-border-subtle)] bg-[var(--jy-bg)] px-2.5 py-0.5 font-code text-[11px] text-[var(--jy-text-secondary)] hover:border-[var(--jy-border)] cursor-pointer"
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => void handleSaveTransformShortcut()}
+                  className="rounded-[var(--jy-radius-sm)] bg-[var(--jy-text-primary)] text-[var(--jy-surface)] px-4 py-1.5 text-xs font-medium hover:opacity-90 cursor-pointer"
+                >
+                  Save Transform Shortcut
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTransformAccel("Control+Alt+T");
+                    setTransformShortcutMessage(null);
+                  }}
+                  className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] px-3.5 py-1.5 text-xs font-medium cursor-pointer"
+                >
+                  Restore Default
+                </button>
+              </div>
+              {transformShortcutMessage ? (
+                <p className="text-xs text-[var(--jy-text-secondary)]">
+                  {transformShortcutMessage}
+                </p>
               ) : null}
             </section>
             </div>
