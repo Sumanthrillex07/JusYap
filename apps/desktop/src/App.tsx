@@ -22,6 +22,7 @@ import {
   type HistoryMode,
   type InsertionBehavior,
   type ModelListResult,
+  type RecentTranscript,
   type SupervisorStatus,
   type WidgetPreferences,
 } from "./lib/tauriBridge";
@@ -29,6 +30,7 @@ import {
 type SectionId =
   | "general"
   | "voice"
+  | "recent"
   | "shortcuts"
   | "transcription"
   | "ai-models"
@@ -45,6 +47,7 @@ const NAV_ITEMS: ReadonlyArray<{
 }> = [
   { id: "general", label: "General" },
   { id: "voice", label: "Voice" },
+  { id: "recent", label: "Recent" },
   { id: "shortcuts", label: "Shortcuts" },
   { id: "transcription", label: "Transcription" },
   { id: "ai-models", label: "AI Models" },
@@ -117,7 +120,7 @@ const AI_PROVIDERS_UI: ReadonlyArray<{
   requiresKey: boolean;
   privacy: string;
 }> = [
-  { id: "groq", label: "Groq", recommendedModel: "llama-3.1-8b-instant", requiresKey: true, privacy: "Transcript sent to Groq (BYOK)." },
+  { id: "groq", label: "Groq", recommendedModel: "openai/gpt-oss-20b", requiresKey: true, privacy: "Transcript sent to Groq (BYOK)." },
   { id: "openai", label: "OpenAI", recommendedModel: "gpt-4o-mini", requiresKey: true, privacy: "Transcript sent to OpenAI (BYOK)." },
   { id: "gemini", label: "Google Gemini", recommendedModel: "gemini-2.5-flash", requiresKey: true, privacy: "Transcript sent to Google Gemini (BYOK)." },
   { id: "anthropic", label: "Anthropic Claude", recommendedModel: "claude-3-5-haiku-latest", requiresKey: true, privacy: "Transcript sent to Anthropic (BYOK)." },
@@ -141,6 +144,8 @@ export function App() {
   const [minimizeToTray, setMinimizeToTray] = useState(true);
   const [insertionBehavior, setInsertionBehavior] = useState<InsertionBehavior>("auto_insert");
   const [shortcutAccel, setShortcutAccel] = useState("Control+Shift+Space");
+  const [pasteLastAccel, setPasteLastAccel] = useState("Control+Alt+V");
+  const [pasteLastMessage, setPasteLastMessage] = useState<string | null>(null);
   const [recordingMode, setRecordingMode] = useState<RecordingMode>("toggle");
   const [devices, setDevices] = useState<AudioDeviceInfo[]>([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState<string>("");
@@ -176,6 +181,8 @@ export function App() {
   const [diagnosticLogging, setDiagnosticLogging] = useState(true);
   const [historyEntries, setHistoryEntries] = useState<HistoryEntry[]>([]);
   const [historySearch, setHistorySearch] = useState("");
+  const [recentTranscripts, setRecentTranscripts] = useState<RecentTranscript[]>([]);
+  const [recentMessage, setRecentMessage] = useState<string | null>(null);
   const [releaseChannel, setReleaseChannel] = useState<"stable" | "beta">("stable");
   const [lastTranscript, setLastTranscript] = useState<string | null>(null);
   const [activeOpId, setActiveOpId] = useState<string | null>(null);
@@ -197,6 +204,7 @@ export function App() {
       setMinimizeToTray(snapshot.minimize_to_tray);
       setInsertionBehavior(snapshot.insertion_behavior);
       setShortcutAccel(snapshot.shortcut.accelerator);
+      setPasteLastAccel(snapshot.paste_last_shortcut);
       setRecordingMode(snapshot.shortcut.recording_mode);
       setSelectedDeviceId(snapshot.selected_device_id ?? "");
       setTranscriptionProvider(snapshot.transcription_provider);
@@ -208,6 +216,11 @@ export function App() {
       setActiveOpId(snapshot.active_operation_id);
       setEngineStatus(snapshot.engine);
       setEngineError(snapshot.engine.last_error);
+      const recentList = await desktopApi.listRecentTranscripts().catch(() => []);
+      setRecentTranscripts(recentList);
+      if (recentList.length > 0) {
+        setLastTranscript(recentList[0].final_text);
+      }
       const keyPairs = await Promise.all(
         AI_PROVIDERS_UI.filter((p) => p.requiresKey).map(async (p) => [
           p.id,
@@ -273,6 +286,17 @@ export function App() {
 
     void listen<string>("recording://error", ({ payload }) => {
       setEngineError(payload);
+    }).then((fn) => unlisteners.push(fn));
+
+    void listen<RecentTranscript[]>("recent://updated", ({ payload }) => {
+      setRecentTranscripts(payload);
+      if (payload.length > 0) {
+        setLastTranscript(payload[0].final_text);
+      }
+    }).then((fn) => unlisteners.push(fn));
+
+    void listen<string>("recent://notice", ({ payload }) => {
+      setRecentMessage(payload);
     }).then((fn) => unlisteners.push(fn));
 
     return () => {
@@ -380,6 +404,69 @@ export function App() {
       setShortcutMessage("Global shortcut saved.");
     } catch (err) {
       setShortcutMessage(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleSavePasteLastShortcut = async () => {
+    setPasteLastMessage(null);
+    if (!inTauri) {
+      setPasteLastMessage("Shortcut changes apply inside the Tauri desktop app.");
+      return;
+    }
+    try {
+      const saved = await desktopApi.setPasteLastShortcut(pasteLastAccel.trim());
+      setPasteLastAccel(saved);
+      setPasteLastMessage("Paste-last shortcut saved.");
+    } catch (err) {
+      setPasteLastMessage(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleCopyRecent = async (text: string) => {
+    setRecentMessage(null);
+    try {
+      if (inTauri) {
+        await desktopApi.copyRecentTranscript(text);
+      } else {
+        await navigator.clipboard?.writeText(text);
+      }
+      setRecentMessage("Copied to clipboard.");
+    } catch (err) {
+      setRecentMessage(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handlePasteRecent = async (text: string) => {
+    setRecentMessage(null);
+    if (!inTauri) {
+      setRecentMessage("Paste applies inside the Tauri desktop app.");
+      return;
+    }
+    try {
+      setRecentMessage(await desktopApi.pasteRecentTranscript(text));
+    } catch (err) {
+      setRecentMessage(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleDeleteRecent = async (id: number) => {
+    if (!inTauri) return;
+    try {
+      await desktopApi.deleteRecentTranscript(id);
+      setRecentTranscripts(await desktopApi.listRecentTranscripts());
+    } catch (err) {
+      setRecentMessage(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleClearRecent = async () => {
+    if (!inTauri) return;
+    try {
+      await desktopApi.clearRecentTranscripts();
+      setRecentTranscripts([]);
+      setRecentMessage("Recent transcripts cleared.");
+    } catch (err) {
+      setRecentMessage(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -928,7 +1015,106 @@ export function App() {
             </div>
           )}
 
+          {section === "recent" && (
+            <section className="jy-card p-5 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-semibold">Recent Transcripts (Last 10)</h2>
+                  <p className="text-xs text-[var(--jy-text-secondary)]">
+                    Saved locally in SQLite across restarts — audio and API keys are never stored.
+                    Press <code className="font-code">{pasteLastAccel}</code> anywhere to paste the latest one.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {recentTranscripts.length > 0 && inTauri ? (
+                    <button
+                      type="button"
+                      onClick={() => void handlePasteRecent(recentTranscripts[0].final_text)}
+                      className="rounded-[var(--jy-radius-sm)] bg-[var(--jy-text-primary)] text-[var(--jy-surface)] px-3 py-1.5 text-xs font-medium hover:opacity-90 cursor-pointer"
+                    >
+                      Paste Latest
+                    </button>
+                  ) : null}
+                  {recentTranscripts.length > 0 && inTauri ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleClearRecent()}
+                      className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-status-error)]/40 px-3 py-1.5 text-xs text-[var(--jy-status-error)] cursor-pointer"
+                    >
+                      Clear All
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+
+              {recentMessage ? (
+                <p className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-border-subtle)] bg-[var(--jy-bg)] px-3 py-1.5 text-xs text-[var(--jy-text-secondary)]">
+                  {recentMessage}
+                </p>
+              ) : null}
+
+              {recentTranscripts.length > 0 ? (
+                <ul className="divide-y divide-[var(--jy-border-subtle)]">
+                  {recentTranscripts.map((entry, idx) => (
+                    <li key={entry.id} className="py-3 space-y-1.5">
+                      <div className="flex items-start justify-between gap-3">
+                        <p className="text-xs text-[var(--jy-text-primary)] whitespace-pre-wrap break-words">
+                          {entry.final_text}
+                        </p>
+                        <div className="flex items-center gap-2 shrink-0 text-[11px]">
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyRecent(entry.final_text)}
+                            className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] px-2.5 py-1 font-medium hover:bg-[var(--jy-secondary)]/55 cursor-pointer"
+                          >
+                            Copy
+                          </button>
+                          {inTauri ? (
+                            <button
+                              type="button"
+                              onClick={() => void handlePasteRecent(entry.final_text)}
+                              className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] px-2.5 py-1 font-medium hover:bg-[var(--jy-secondary)]/55 cursor-pointer"
+                            >
+                              Paste
+                            </button>
+                          ) : null}
+                          {inTauri ? (
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteRecent(entry.id)}
+                              className="text-[var(--jy-status-error)] hover:underline cursor-pointer"
+                            >
+                              Delete
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 text-[10px] text-[var(--jy-text-muted)]">
+                        {idx === 0 ? (
+                          <span className="rounded-[var(--jy-radius-pill)] bg-[var(--jy-accent-soft)] border border-[var(--jy-border)] px-2 py-0.5 text-[var(--jy-accent-dark)] font-medium">
+                            Latest
+                          </span>
+                        ) : null}
+                        {entry.writing_mode ? (
+                          <span className="rounded-[var(--jy-radius-pill)] border border-[var(--jy-border-subtle)] bg-[var(--jy-bg)] px-2 py-0.5 capitalize">
+                            {entry.writing_mode}
+                          </span>
+                        ) : null}
+                        <span>{new Date(entry.created_at_ms).toLocaleString()}</span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-border-subtle)] bg-[var(--jy-bg)] px-3.5 py-4 text-xs text-[var(--jy-text-muted)]">
+                  No recent transcripts yet. Dictate with your global shortcut and your last 10 transcripts will appear here automatically.
+                </p>
+              )}
+            </section>
+          )}
+
           {section === "shortcuts" && (
+            <div className="space-y-5">
             <section className="jy-card p-5 space-y-4">
               <div>
                 <h2 className="text-sm font-semibold">Global Dictation Shortcut</h2>
@@ -1007,6 +1193,65 @@ export function App() {
                 <p className="text-xs text-[var(--jy-text-secondary)]">{shortcutMessage}</p>
               ) : null}
             </section>
+
+            <section className="jy-card p-5 space-y-4">
+              <div>
+                <h2 className="text-sm font-semibold">Paste Last Transcript Shortcut</h2>
+                <p className="text-xs text-[var(--jy-text-secondary)]">
+                  Pastes your most recent transcript directly at the cursor — or copies it to the
+                  clipboard if no editable window is focused.
+                </p>
+              </div>
+
+              <label className="block space-y-1.5 text-xs">
+                <span className="font-medium text-[var(--jy-text-secondary)]">
+                  Paste-last accelerator
+                </span>
+                <input
+                  type="text"
+                  value={pasteLastAccel}
+                  onChange={(e) => setPasteLastAccel(e.target.value)}
+                  className="w-full rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] bg-[var(--jy-bg)] px-3 py-2 font-code text-xs"
+                />
+              </label>
+
+              <div className="flex flex-wrap gap-1.5">
+                {["Control+Alt+V", "Control+Shift+V"].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setPasteLastAccel(preset)}
+                    className="rounded-[var(--jy-radius-pill)] border border-[var(--jy-border-subtle)] bg-[var(--jy-bg)] px-2.5 py-0.5 font-code text-[11px] text-[var(--jy-text-secondary)] hover:border-[var(--jy-border)] cursor-pointer"
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => void handleSavePasteLastShortcut()}
+                  className="rounded-[var(--jy-radius-sm)] bg-[var(--jy-text-primary)] text-[var(--jy-surface)] px-4 py-1.5 text-xs font-medium hover:opacity-90 cursor-pointer"
+                >
+                  Save Paste Shortcut
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPasteLastAccel("Control+Alt+V");
+                    setPasteLastMessage(null);
+                  }}
+                  className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] px-3.5 py-1.5 text-xs font-medium cursor-pointer"
+                >
+                  Restore Default
+                </button>
+              </div>
+              {pasteLastMessage ? (
+                <p className="text-xs text-[var(--jy-text-secondary)]">{pasteLastMessage}</p>
+              ) : null}
+            </section>
+            </div>
           )}
 
           {section === "transcription" && (
@@ -1676,7 +1921,9 @@ export function App() {
                 <div>
                   <h2 className="text-sm font-semibold">Local Transcription History</h2>
                   <p className="text-xs text-[var(--jy-text-secondary)]">
-                    Disabled by default. Stored locally in SQLite only — audio and API keys are never saved.
+                    Full history is disabled by default. Stored locally in SQLite only — audio and
+                    API keys are never saved. Your last 10 transcripts are available separately in
+                    the <strong>Recent</strong> tab.
                   </p>
                 </div>
 

@@ -35,6 +35,14 @@ export interface HistoryEntry {
   created_at_ms: number;
 }
 
+export interface RecentTranscript {
+  id: number;
+  final_text: string;
+  writing_mode: string | null;
+  app_name: string | null;
+  created_at_ms: number;
+}
+
 export interface WidgetPreferences {
   position: WidgetPosition;
   size: WidgetSize;
@@ -128,6 +136,7 @@ export interface SettingsSnapshot {
   primary_enhancement_provider: string;
   fallback_enhancement_provider: string | null;
   shortcut: ShortcutConfig;
+  paste_last_shortcut: string;
   widget: WidgetPreferences;
   app_mappings: AppModeMapping[];
   history_mode: HistoryMode;
@@ -190,6 +199,18 @@ export const desktopApi = {
     invokeCommand<Record<string, unknown>>("cancel_operation", { operationId }),
   setShortcutConfig: (config: ShortcutConfig) =>
     invokeCommand<ShortcutConfig>("set_shortcut_config", { config }),
+  setPasteLastShortcut: (accelerator: string) =>
+    invokeCommand<string>("set_paste_last_shortcut", { accelerator }),
+  pasteLastTranscript: () => invokeCommand<string>("paste_last_transcript"),
+  listRecentTranscripts: () =>
+    invokeCommand<RecentTranscript[]>("list_recent_transcripts"),
+  deleteRecentTranscript: (id: number) =>
+    invokeCommand<boolean>("delete_recent_transcript", { id }),
+  clearRecentTranscripts: () => invokeCommand<void>("clear_recent_transcripts"),
+  copyRecentTranscript: (text: string) =>
+    invokeCommand<void>("copy_recent_transcript", { text }),
+  pasteRecentTranscript: (text: string) =>
+    invokeCommand<string>("paste_recent_transcript", { text }),
   setInsertionBehavior: (behavior: InsertionBehavior) =>
     invokeCommand<InsertionBehavior>("set_insertion_behavior", { behavior }),
   setDefaultWritingMode: (mode: WritingMode) =>

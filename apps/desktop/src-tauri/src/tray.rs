@@ -1,15 +1,32 @@
-//! Functional system tray for JusYap (Phase 1).
+//! Functional system tray for JusYap.
 
 use crate::ipc::supervisor::{resolve_sidecar_launch, EngineLifecycleState};
 use crate::state::AppState;
+use crate::storage::RecentTranscript;
 use std::sync::Mutex;
-use tauri::menu::{CheckMenuItemBuilder, MenuBuilder, MenuItem, MenuItemBuilder, SubmenuBuilder};
+use tauri::menu::{
+    CheckMenuItemBuilder, MenuBuilder, MenuItem, MenuItemBuilder, Submenu, SubmenuBuilder,
+};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, Wry};
 
 pub struct TrayHandles {
     status_item: Mutex<MenuItem<Wry>>,
     mode_items: Mutex<Vec<(String, tauri::menu::CheckMenuItem<Wry>)>>,
+    recent_submenu: Mutex<Submenu<Wry>>,
+    recent_entries: Mutex<Vec<RecentTranscript>>,
+}
+
+fn truncate_label(text: &str, max_chars: usize) -> String {
+    let single_line = text.replace(['\r', '\n'], " ");
+    let trimmed = single_line.trim();
+    if trimmed.chars().count() <= max_chars {
+        trimmed.to_string()
+    } else {
+        let mut out: String = trimmed.chars().take(max_chars.saturating_sub(1)).collect();
+        out.push('…');
+        out
+    }
 }
 
 impl TrayHandles {
@@ -33,6 +50,37 @@ impl TrayHandles {
             }
         }
     }
+
+    pub fn update_recent_transcripts(&self, app: &AppHandle, entries: &[RecentTranscript]) {
+        if let Ok(mut cache) = self.recent_entries.lock() {
+            *cache = entries.to_vec();
+        }
+        let Ok(submenu) = self.recent_submenu.lock() else {
+            return;
+        };
+        if let Ok(existing) = submenu.items() {
+            for item in existing {
+                let _ = submenu.remove(&item);
+            }
+        }
+        if entries.is_empty() {
+            if let Ok(empty) = MenuItemBuilder::with_id("recent_empty", "No recent transcripts yet")
+                .enabled(false)
+                .build(app)
+            {
+                let _ = submenu.append(&empty);
+            }
+            return;
+        }
+        for entry in entries.iter().take(5) {
+            let label = truncate_label(&entry.final_text, 44);
+            if let Ok(item) =
+                MenuItemBuilder::with_id(format!("recent_copy:{}", entry.id), label).build(app)
+            {
+                let _ = submenu.append(&item);
+            }
+        }
+    }
 }
 
 pub fn show_main_window(app: &AppHandle) {
@@ -51,8 +99,17 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<TrayHandles> {
     let open_item = MenuItemBuilder::with_id("open_settings", "Open Settings").build(app)?;
     let start_rec_item = MenuItemBuilder::with_id("start_recording", "Start Recording").build(app)?;
     let stop_rec_item = MenuItemBuilder::with_id("stop_recording", "Stop Recording").build(app)?;
+    let paste_last_item =
+        MenuItemBuilder::with_id("paste_last", "Paste Last Transcript (Ctrl+Alt+V)").build(app)?;
     let restart_item = MenuItemBuilder::with_id("restart_engine", "Restart Engine").build(app)?;
     let quit_item = MenuItemBuilder::with_id("quit", "Quit JusYap").build(app)?;
+
+    let empty_recent = MenuItemBuilder::with_id("recent_empty", "No recent transcripts yet")
+        .enabled(false)
+        .build(app)?;
+    let recent_submenu = SubmenuBuilder::new(app, "Recent Transcripts")
+        .item(&empty_recent)
+        .build()?;
 
     let mode_defs = [
         ("standard", "Standard"),
@@ -79,6 +136,8 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<TrayHandles> {
         .item(&open_item)
         .item(&start_rec_item)
         .item(&stop_rec_item)
+        .item(&paste_last_item)
+        .item(&recent_submenu)
         .item(&mode_submenu)
         .separator()
         .item(&restart_item)
@@ -107,6 +166,28 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<TrayHandles> {
                         let _ = app_clone.emit("recording://error", err);
                     }
                 });
+            } else if id == "paste_last" {
+                let app_clone = app.clone();
+                std::thread::spawn(move || {
+                    let _ = crate::shortcuts::paste_last_transcript_op(&app_clone);
+                });
+            } else if let Some(id_str) = id.strip_prefix("recent_copy:") {
+                if let Ok(entry_id) = id_str.parse::<i64>() {
+                    let text_opt = app.try_state::<TrayHandles>().and_then(|handles| {
+                        handles.recent_entries.lock().ok().and_then(|list| {
+                            list.iter()
+                                .find(|e| e.id == entry_id)
+                                .map(|e| e.final_text.clone())
+                        })
+                    });
+                    if let Some(text) = text_opt {
+                        std::thread::spawn(move || {
+                            if let Ok(mut cb) = arboard::Clipboard::new() {
+                                let _ = cb.set_text(text);
+                            }
+                        });
+                    }
+                }
             } else if id == "restart_engine" {
                 let app_clone = app.clone();
                 std::thread::spawn(move || {
@@ -153,5 +234,7 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<TrayHandles> {
     Ok(TrayHandles {
         status_item: Mutex::new(status_item),
         mode_items: Mutex::new(mode_items),
+        recent_submenu: Mutex::new(recent_submenu),
+        recent_entries: Mutex::new(Vec::new()),
     })
 }

@@ -175,9 +175,80 @@ pub fn stop_recording_op(app: &AppHandle) -> Result<String, String> {
     Ok(op_id)
 }
 
-fn handle_shortcut_event(app: &AppHandle, event_state: ShortcutState) {
-    let recording_mode = app
-        .state::<AppState>()
+pub fn paste_last_transcript_op(app: &AppHandle) -> Result<String, String> {
+    let state = app.state::<AppState>();
+    let cached = state
+        .last_transcript
+        .lock()
+        .ok()
+        .and_then(|v| v.clone())
+        .filter(|s| !s.trim().is_empty());
+
+    let text = match cached {
+        Some(t) => Some(t),
+        None => state
+            .history_store
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().and_then(|store| store.latest_recent().ok().flatten()))
+            .map(|r| r.final_text),
+    };
+
+    let Some(final_text) = text else {
+        let msg = "No recent transcript yet.".to_string();
+        let _ = app.emit("recent://notice", &msg);
+        return Err(msg);
+    };
+
+    let inserter = crate::insertion::clipboard::ClipboardTextInserter::new();
+    match inserter.insert_into(&final_text, crate::insertion::InsertionBehavior::AutoInsert, None) {
+        Ok(outcome) => {
+            let notice = outcome
+                .message
+                .clone()
+                .unwrap_or_else(|| "Pasted latest transcript.".to_string());
+            let _ = app.emit("recent://notice", &notice);
+            let _ = app.emit(
+                "insertion://result",
+                serde_json::json!({
+                    "ok": true,
+                    "operation_id": "paste-last",
+                    "strategy": outcome.strategy,
+                    "message": outcome.message,
+                    "text": final_text
+                }),
+            );
+            Ok(notice)
+        }
+        Err(err) => {
+            let msg = err.to_string();
+            let _ = app.emit("recent://notice", &msg);
+            Err(msg)
+        }
+    }
+}
+
+fn handle_shortcut_event(app: &AppHandle, shortcut: &Shortcut, event_state: ShortcutState) {
+    let state = app.state::<AppState>();
+    let paste_accel = state
+        .paste_last_shortcut
+        .lock()
+        .map(|s| s.clone())
+        .unwrap_or_else(|_| crate::state::DEFAULT_PASTE_LAST_SHORTCUT.to_string());
+
+    if let Ok(paste_sc) = Shortcut::from_str(&paste_accel) {
+        if shortcut.id() == paste_sc.id() {
+            if event_state == ShortcutState::Pressed {
+                let app_clone = app.clone();
+                std::thread::spawn(move || {
+                    let _ = paste_last_transcript_op(&app_clone);
+                });
+            }
+            return;
+        }
+    }
+
+    let recording_mode = state
         .shortcut
         .lock()
         .map(|c| c.recording_mode)
@@ -222,11 +293,17 @@ pub fn init_global_shortcuts(app: &AppHandle) -> tauri::Result<()> {
         .lock()
         .map(|c| c.accelerator.clone())
         .unwrap_or_else(|_| crate::state::DEFAULT_SHORTCUT.to_string());
+    let default_paste_accel = app
+        .state::<AppState>()
+        .paste_last_shortcut
+        .lock()
+        .map(|s| s.clone())
+        .unwrap_or_else(|_| crate::state::DEFAULT_PASTE_LAST_SHORTCUT.to_string());
 
     app.plugin(
         tauri_plugin_global_shortcut::Builder::new()
-            .with_handler(|app, _shortcut, event| {
-                handle_shortcut_event(app, event.state());
+            .with_handler(|app, shortcut, event| {
+                handle_shortcut_event(app, shortcut, event.state());
             })
             .build(),
     )?;
@@ -234,6 +311,13 @@ pub fn init_global_shortcuts(app: &AppHandle) -> tauri::Result<()> {
     if let Ok(parsed) = Shortcut::from_str(&default_accel) {
         if let Err(err) = app.global_shortcut().register(parsed) {
             eprintln!("[shortcuts] Could not register default shortcut '{default_accel}': {err}");
+        }
+    }
+    if let Ok(parsed_paste) = Shortcut::from_str(&default_paste_accel) {
+        if let Err(err) = app.global_shortcut().register(parsed_paste) {
+            eprintln!(
+                "[shortcuts] Could not register paste-last shortcut '{default_paste_accel}': {err}"
+            );
         }
     }
     Ok(())
@@ -244,6 +328,19 @@ pub fn update_shortcut(app: &AppHandle, config: ShortcutConfig) -> Result<Shortc
         .map_err(|e| format!("Invalid shortcut '{}': {e}", config.accelerator))?;
 
     let state = app.state::<AppState>();
+    let paste_accel = state
+        .paste_last_shortcut
+        .lock()
+        .map(|s| s.clone())
+        .unwrap_or_default();
+    if let Ok(paste_sc) = Shortcut::from_str(&paste_accel) {
+        if new_shortcut.id() == paste_sc.id() {
+            return Err(format!(
+                "Shortcut '{}' is already used for Paste Last Transcript.",
+                config.accelerator
+            ));
+        }
+    }
     let prev_accel = state
         .shortcut
         .lock()
@@ -271,4 +368,51 @@ pub fn update_shortcut(app: &AppHandle, config: ShortcutConfig) -> Result<Shortc
         *guard = config.clone();
     }
     Ok(config)
+}
+
+pub fn update_paste_last_shortcut(app: &AppHandle, accelerator: String) -> Result<String, String> {
+    let trimmed = accelerator.trim().to_string();
+    let new_shortcut = Shortcut::from_str(&trimmed)
+        .map_err(|e| format!("Invalid shortcut '{trimmed}': {e}"))?;
+
+    let state = app.state::<AppState>();
+    let rec_accel = state
+        .shortcut
+        .lock()
+        .map(|c| c.accelerator.clone())
+        .unwrap_or_default();
+    if let Ok(rec_sc) = Shortcut::from_str(&rec_accel) {
+        if new_shortcut.id() == rec_sc.id() {
+            return Err(format!(
+                "Shortcut '{trimmed}' is already used for dictation."
+            ));
+        }
+    }
+
+    let prev_accel = state
+        .paste_last_shortcut
+        .lock()
+        .map(|s| s.clone())
+        .unwrap_or_default();
+
+    let gs = app.global_shortcut();
+    if prev_accel != trimmed {
+        if gs.is_registered(new_shortcut) {
+            return Err(format!("Shortcut '{trimmed}' is already registered."));
+        }
+        if let Ok(old) = Shortcut::from_str(&prev_accel) {
+            let _ = gs.unregister(old);
+        }
+        if let Err(err) = gs.register(new_shortcut) {
+            if let Ok(old) = Shortcut::from_str(&prev_accel) {
+                let _ = gs.register(old);
+            }
+            return Err(format!("Failed to register '{trimmed}': {err}"));
+        }
+    }
+
+    if let Ok(mut guard) = state.paste_last_shortcut.lock() {
+        *guard = trimmed.clone();
+    }
+    Ok(trimmed)
 }

@@ -109,4 +109,15 @@ describe("JusYap Phase 1 Settings Shell", () => {
     expect(screen.getByText("Welcome to JusYap")).toBeInTheDocument();
     expect(screen.getByText("Step 1 of 10")).toBeInTheDocument();
   });
+
+  it("renders Recent Transcripts tab and Paste Last Transcript shortcut", () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Recent" }));
+    expect(screen.getByText("Recent Transcripts (Last 10)")).toBeInTheDocument();
+    expect(screen.getByText(/Control\+Alt\+V/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Shortcuts" }));
+    expect(screen.getByText("Paste Last Transcript Shortcut")).toBeInTheDocument();
+    expect(screen.getByLabelText("Paste-last accelerator")).toHaveValue("Control+Alt+V");
+  });
 });

@@ -1,16 +1,14 @@
-//! Local SQLite persistence for optional dictation history.
-//!
-//! Privacy invariants:
-//! - History is DISABLED by default (`HistoryMode::Off`).
-//! - `Basic` stores only final text + timestamp.
-//! - `Advanced` stores original text, final text, timestamp, writing mode, app name, and provider.
-//! - Audio and API keys are NEVER stored in SQLite.
-//! - Local-only; no cloud sync.
+//! Local SQLite persistence for:
+//! 1. Recent transcripts (last 10 final transcripts, persisted locally across restarts,
+//!    never storing audio or API keys).
+//! 2. Optional full dictation history (disabled by default via `HistoryMode::Off`).
 
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::Mutex;
+
+pub const MAX_RECENT_TRANSCRIPTS: usize = 10;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -28,6 +26,15 @@ pub struct HistoryEntry {
     pub writing_mode: Option<String>,
     pub app_name: Option<String>,
     pub provider_id: Option<String>,
+    pub created_at_ms: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RecentTranscript {
+    pub id: i64,
+    pub final_text: String,
+    pub writing_mode: Option<String>,
+    pub app_name: Option<String>,
     pub created_at_ms: i64,
 }
 
@@ -60,10 +67,103 @@ impl HistoryStore {
                 provider_id TEXT,
                 created_at_ms INTEGER NOT NULL
             );
-            CREATE INDEX IF NOT EXISTS idx_history_created ON history(created_at_ms DESC);",
+            CREATE INDEX IF NOT EXISTS idx_history_created ON history(created_at_ms DESC);
+
+            CREATE TABLE IF NOT EXISTS recent_transcripts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                final_text TEXT NOT NULL,
+                writing_mode TEXT,
+                app_name TEXT,
+                created_at_ms INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_recent_created ON recent_transcripts(created_at_ms DESC, id DESC);",
         )
         .map_err(|e| format!("sqlite schema init failed: {e}"))?;
         Ok(Self { conn: Mutex::new(conn) })
+    }
+
+    pub fn record_recent(
+        &self,
+        final_text: &str,
+        writing_mode: Option<&str>,
+        app_name: Option<&str>,
+        created_at_ms: i64,
+    ) -> Result<Option<i64>, String> {
+        let trimmed = final_text.trim();
+        if trimmed.is_empty() {
+            return Ok(None);
+        }
+        let conn = self.conn.lock().map_err(|_| "sqlite lock poisoned".to_string())?;
+        conn.execute(
+            "INSERT INTO recent_transcripts (final_text, writing_mode, app_name, created_at_ms)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![trimmed, writing_mode, app_name, created_at_ms],
+        )
+        .map_err(|e| format!("sqlite recent insert failed: {e}"))?;
+        let row_id = conn.last_insert_rowid();
+
+        // Keep strictly the newest MAX_RECENT_TRANSCRIPTS rows.
+        conn.execute(
+            "DELETE FROM recent_transcripts
+             WHERE id NOT IN (
+                 SELECT id FROM recent_transcripts
+                 ORDER BY created_at_ms DESC, id DESC
+                 LIMIT ?1
+             )",
+            params![MAX_RECENT_TRANSCRIPTS as i64],
+        )
+        .map_err(|e| format!("sqlite recent prune failed: {e}"))?;
+
+        Ok(Some(row_id))
+    }
+
+    pub fn list_recent(&self) -> Result<Vec<RecentTranscript>, String> {
+        let conn = self.conn.lock().map_err(|_| "sqlite lock poisoned".to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, final_text, writing_mode, app_name, created_at_ms
+                 FROM recent_transcripts
+                 ORDER BY created_at_ms DESC, id DESC
+                 LIMIT ?1",
+            )
+            .map_err(|e| format!("sqlite recent prepare failed: {e}"))?;
+
+        let rows = stmt
+            .query_map(params![MAX_RECENT_TRANSCRIPTS as i64], |r| {
+                Ok(RecentTranscript {
+                    id: r.get(0)?,
+                    final_text: r.get(1)?,
+                    writing_mode: r.get(2)?,
+                    app_name: r.get(3)?,
+                    created_at_ms: r.get(4)?,
+                })
+            })
+            .map_err(|e| format!("sqlite recent query failed: {e}"))?;
+
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(|e| format!("sqlite recent row error: {e}"))?);
+        }
+        Ok(out)
+    }
+
+    pub fn latest_recent(&self) -> Result<Option<RecentTranscript>, String> {
+        Ok(self.list_recent()?.into_iter().next())
+    }
+
+    pub fn delete_recent(&self, id: i64) -> Result<bool, String> {
+        let conn = self.conn.lock().map_err(|_| "sqlite lock poisoned".to_string())?;
+        let changed = conn
+            .execute("DELETE FROM recent_transcripts WHERE id = ?1", params![id])
+            .map_err(|e| format!("sqlite recent delete failed: {e}"))?;
+        Ok(changed > 0)
+    }
+
+    pub fn clear_recent(&self) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|_| "sqlite lock poisoned".to_string())?;
+        conn.execute("DELETE FROM recent_transcripts", [])
+            .map_err(|e| format!("sqlite recent clear failed: {e}"))?;
+        Ok(())
     }
 
     pub fn record(
@@ -198,5 +298,46 @@ mod tests {
         // Clear all wipes table.
         store.clear_all().unwrap();
         assert!(store.list(None, None, 50).unwrap().is_empty());
+    }
+
+    #[test]
+    fn recent_transcripts_cap_at_ten_and_persist_independent_of_history_mode() {
+        let unique = std::env::temp_dir().join(format!(
+            "jusyap-recent-test-{}.sqlite3",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&unique);
+
+        {
+            let store = HistoryStore::open_path(&unique).expect("open sqlite file");
+            // Empty/whitespace text is ignored.
+            assert_eq!(store.record_recent("   ", Some("smart"), None, 1).unwrap(), None);
+
+            // Insert 13 transcripts — only newest 10 should remain.
+            for i in 1..=13 {
+                store
+                    .record_recent(&format!("Transcript #{i}"), Some("smart"), Some("Notepad"), i * 100)
+                    .unwrap();
+            }
+
+            let items = store.list_recent().unwrap();
+            assert_eq!(items.len(), MAX_RECENT_TRANSCRIPTS);
+            assert_eq!(items[0].final_text, "Transcript #13");
+            assert_eq!(items[9].final_text, "Transcript #4");
+            // Optional full history remains empty.
+            assert!(store.list(None, None, 50).unwrap().is_empty());
+        }
+
+        // Re-opening SQLite confirms persistence across restarts.
+        let reopened = HistoryStore::open_path(&unique).expect("reopen sqlite file");
+        let latest = reopened.latest_recent().unwrap().expect("latest exists");
+        assert_eq!(latest.final_text, "Transcript #13");
+        assert!(reopened.delete_recent(latest.id).unwrap());
+        assert_eq!(reopened.list_recent().unwrap().len(), 9);
+        assert_eq!(reopened.latest_recent().unwrap().unwrap().final_text, "Transcript #12");
+
+        reopened.clear_recent().unwrap();
+        assert!(reopened.list_recent().unwrap().is_empty());
+        let _ = std::fs::remove_file(&unique);
     }
 }

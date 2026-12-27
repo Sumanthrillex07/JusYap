@@ -17,6 +17,11 @@ pub const DEFAULT_SHORTCUT: &str = "CommandOrControl+Shift+Space";
 #[cfg(not(target_os = "macos"))]
 pub const DEFAULT_SHORTCUT: &str = "Control+Shift+Space";
 
+#[cfg(target_os = "macos")]
+pub const DEFAULT_PASTE_LAST_SHORTCUT: &str = "CommandOrControl+Alt+V";
+#[cfg(not(target_os = "macos"))]
+pub const DEFAULT_PASTE_LAST_SHORTCUT: &str = "Control+Alt+V";
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum RecordingMode {
@@ -43,6 +48,7 @@ pub struct SettingsSnapshot {
     pub primary_enhancement_provider: String,
     pub fallback_enhancement_provider: Option<String>,
     pub shortcut: ShortcutConfig,
+    pub paste_last_shortcut: String,
     pub widget: WidgetPreferences,
     pub app_mappings: Vec<AppModeMapping>,
     pub history_mode: HistoryMode,
@@ -66,6 +72,8 @@ pub struct AppState {
     pub primary_enhancement_provider: Mutex<String>,
     pub fallback_enhancement_provider: Mutex<Option<String>>,
     pub shortcut: Mutex<ShortcutConfig>,
+    pub paste_last_shortcut: Mutex<String>,
+    pub last_transcript: Mutex<Option<String>>,
     pub widget: Mutex<WidgetPreferences>,
     pub app_mappings: Mutex<Vec<AppModeMapping>>,
     pub history_mode: Mutex<HistoryMode>,
@@ -109,6 +117,8 @@ impl AppState {
                 accelerator: DEFAULT_SHORTCUT.to_string(),
                 recording_mode: RecordingMode::Toggle,
             }),
+            paste_last_shortcut: Mutex::new(DEFAULT_PASTE_LAST_SHORTCUT.to_string()),
+            last_transcript: Mutex::new(None),
             widget: Mutex::new(WidgetPreferences::default()),
             app_mappings: Mutex::new(default_mappings()),
             history_mode: Mutex::new(HistoryMode::Off),
@@ -174,6 +184,11 @@ impl AppState {
                     accelerator: DEFAULT_SHORTCUT.to_string(),
                     recording_mode: RecordingMode::Toggle,
                 }),
+            paste_last_shortcut: self
+                .paste_last_shortcut
+                .lock()
+                .map(|s| s.clone())
+                .unwrap_or_else(|_| DEFAULT_PASTE_LAST_SHORTCUT.to_string()),
             widget: self.widget.lock().map(|w| w.clone()).unwrap_or_default(),
             app_mappings: self
                 .app_mappings

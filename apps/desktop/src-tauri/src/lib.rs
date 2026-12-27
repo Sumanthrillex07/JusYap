@@ -127,6 +127,18 @@ fn set_shortcut_config(app: tauri::AppHandle, config: ShortcutConfig) -> Result<
 }
 
 #[tauri::command]
+fn set_paste_last_shortcut(app: tauri::AppHandle, accelerator: String) -> Result<String, String> {
+    shortcuts::update_paste_last_shortcut(&app, accelerator)
+}
+
+#[tauri::command]
+async fn paste_last_transcript(app: tauri::AppHandle) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || shortcuts::paste_last_transcript_op(&app))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 fn set_insertion_behavior(state: State<'_, AppState>, behavior: InsertionBehavior) -> InsertionBehavior {
     if let Ok(mut guard) = state.insertion_behavior.lock() {
         *guard = behavior;
@@ -444,6 +456,84 @@ fn clear_history(state: State<'_, AppState>) -> Result<(), String> {
     store.clear_all()
 }
 
+fn sync_recent_to_tray_and_ui(app: &tauri::AppHandle, entries: Vec<storage::RecentTranscript>) {
+    let latest = entries.first().map(|e| e.final_text.clone());
+    if let Some(s) = app.try_state::<AppState>() {
+        if let Ok(mut guard) = s.last_transcript.lock() {
+            *guard = latest;
+        }
+    }
+    let tray_app = app.clone();
+    let tray_entries = entries.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(tray) = tray_app.try_state::<TrayHandles>() {
+            tray.update_recent_transcripts(&tray_app, &tray_entries);
+        }
+    });
+    let _ = app.emit("recent://updated", &entries);
+}
+
+#[tauri::command]
+fn list_recent_transcripts(state: State<'_, AppState>) -> Result<Vec<storage::RecentTranscript>, String> {
+    let guard = state.history_store.lock().map_err(|_| "history lock poisoned".to_string())?;
+    let Some(store) = guard.as_ref() else {
+        return Ok(Vec::new());
+    };
+    store.list_recent()
+}
+
+#[tauri::command]
+fn delete_recent_transcript(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    id: i64,
+) -> Result<bool, String> {
+    let (deleted, updated) = {
+        let guard = state.history_store.lock().map_err(|_| "history lock poisoned".to_string())?;
+        let Some(store) = guard.as_ref() else {
+            return Ok(false);
+        };
+        let del = store.delete_recent(id)?;
+        let list = store.list_recent().unwrap_or_default();
+        (del, list)
+    };
+    sync_recent_to_tray_and_ui(&app, updated);
+    Ok(deleted)
+}
+
+#[tauri::command]
+fn clear_recent_transcripts(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    {
+        let guard = state.history_store.lock().map_err(|_| "history lock poisoned".to_string())?;
+        if let Some(store) = guard.as_ref() {
+            store.clear_recent()?;
+        }
+    }
+    sync_recent_to_tray_and_ui(&app, Vec::new());
+    Ok(())
+}
+
+#[tauri::command]
+fn copy_recent_transcript(text: String) -> Result<(), String> {
+    let mut cb = arboard::Clipboard::new().map_err(|e| format!("clipboard open: {e}"))?;
+    cb.set_text(text).map_err(|e| format!("clipboard write: {e}"))
+}
+
+#[tauri::command]
+async fn paste_recent_transcript(text: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let inserter = ClipboardTextInserter::new();
+        match inserter.insert_into(&text, InsertionBehavior::AutoInsert, None) {
+            Ok(outcome) => Ok(outcome
+                .message
+                .unwrap_or_else(|| "Pasted transcript.".to_string())),
+            Err(err) => Err(err.to_string()),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 fn set_enhancement_preferences(
     state: State<'_, AppState>,
@@ -488,9 +578,11 @@ pub fn run() {
                         .as_millis() as i64;
                     let cutoff = now_ms - (retention_days as i64) * 86_400_000;
                     let _ = store.prune_older_than(cutoff);
+                    let initial_recent = store.list_recent().unwrap_or_default();
                     if let Ok(mut guard) = state.history_store.lock() {
                         *guard = Some(store);
                     }
+                    sync_recent_to_tray_and_ui(&handle, initial_recent);
                 }
             }
 
@@ -555,15 +647,25 @@ pub fn run() {
                         let op_id = ev.operation_id.clone();
                         let ins_handle = emit_handle.clone();
                         std::thread::spawn(move || {
+                            let mut recent_snapshot: Option<Vec<storage::RecentTranscript>> = None;
                             if let Some(s) = ins_handle.try_state::<AppState>() {
+                                let now_ms = std::time::SystemTime::now()
+                                    .duration_since(std::time::UNIX_EPOCH)
+                                    .unwrap_or_default()
+                                    .as_millis() as i64;
                                 let h_mode = s.history_mode.lock().map(|m| *m).unwrap_or(storage::HistoryMode::Off);
-                                if h_mode != storage::HistoryMode::Off {
-                                    let now_ms = std::time::SystemTime::now()
-                                        .duration_since(std::time::UNIX_EPOCH)
-                                        .unwrap_or_default()
-                                        .as_millis() as i64;
-                                    if let Ok(guard) = s.history_store.lock() {
-                                        if let Some(store) = guard.as_ref() {
+                                if let Ok(guard) = s.history_store.lock() {
+                                    if let Some(store) = guard.as_ref() {
+                                        // Always persist the newest 10 final transcripts locally so
+                                        // nothing is ever lost when there is nowhere to insert.
+                                        let _ = store.record_recent(
+                                            &text_owned,
+                                            mode_owned.as_deref(),
+                                            None,
+                                            now_ms,
+                                        );
+                                        recent_snapshot = store.list_recent().ok();
+                                        if h_mode != storage::HistoryMode::Off {
                                             let _ = store.record(
                                                 h_mode,
                                                 &text_owned,
@@ -575,6 +677,13 @@ pub fn run() {
                                             );
                                         }
                                     }
+                                }
+                            }
+                            if let Some(list) = recent_snapshot {
+                                sync_recent_to_tray_and_ui(&ins_handle, list);
+                            } else if let Some(s) = ins_handle.try_state::<AppState>() {
+                                if let Ok(mut last) = s.last_transcript.lock() {
+                                    *last = Some(text_owned.clone());
                                 }
                             }
                             let behavior = ins_handle
@@ -692,6 +801,8 @@ pub fn run() {
             stop_recording,
             cancel_operation,
             set_shortcut_config,
+            set_paste_last_shortcut,
+            paste_last_transcript,
             set_insertion_behavior,
             set_default_writing_mode,
             set_minimize_to_tray,
@@ -715,7 +826,12 @@ pub fn run() {
             set_privacy_preferences,
             list_history,
             delete_history_entry,
-            clear_history
+            clear_history,
+            list_recent_transcripts,
+            delete_recent_transcript,
+            clear_recent_transcripts,
+            copy_recent_transcript,
+            paste_recent_transcript
         ])
         .build(tauri::generate_context!())
         .expect("error while building JusYap desktop application");
