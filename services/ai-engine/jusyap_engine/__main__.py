@@ -22,7 +22,23 @@ def configure_stderr_logging(level: str = "INFO") -> None:
     root.setLevel(getattr(logging, level.upper(), logging.INFO))
 
 
+def _configure_utf8_stdio() -> None:
+    """Force UTF-8 on stdin/stdout/stderr so Unicode transcripts never fail on Windows cp1252."""
+    for stream, errors in (
+        (sys.stdin, "replace"),
+        (sys.stdout, "strict"),
+        (sys.stderr, "replace"),
+    ):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding="utf-8", errors=errors)
+            except Exception:
+                pass
+
+
 def main() -> int:
+    _configure_utf8_stdio()
     configure_stderr_logging()
     server = EngineServer()
     return server.serve_forever()
