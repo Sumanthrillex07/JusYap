@@ -138,7 +138,7 @@ export function App() {
                 >
                   <p className="inline-flex items-center gap-2 rounded-full border border-[#D9CCFF] bg-[#FFFFFF] px-3.5 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#171717]">
                     <span className="h-2 w-2 rounded-full bg-[#A78BFA]" />
-                    Free for Windows &amp; Mac
+                    Free for Windows
                   </p>
 
                   <h1 className="font-display text-[54px] sm:text-[72px] lg:text-[86px] font-bold leading-[0.94] tracking-[-0.05em] text-[#171717]">
