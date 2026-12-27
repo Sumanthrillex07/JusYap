@@ -19,6 +19,11 @@
     transition: background-color var(--jy-transition-base), color var(--jy-transition-base);
   }
 
+  ::selection {
+    background-color: var(--jy-selection-bg);
+    color: var(--jy-selection-fg);
+  }
+
   :focus-visible {
     outline: 2px solid var(--jy-focus-ring);
     outline-offset: 2px;
