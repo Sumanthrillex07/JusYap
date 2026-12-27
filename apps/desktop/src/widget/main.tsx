@@ -1,24 +1,25 @@
 import { StrictMode, useEffect, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { listen } from "@tauri-apps/api/event";
-import type { AnimationLevel, WidgetState, WritingMode } from "@shared/contracts/ipc";
+import type { AnimationLevel, WritingMode } from "@shared/contracts/ipc";
 import { FloatingWidget } from "./FloatingWidget";
+import {
+  createInitialWidgetState,
+  reduceWidgetState,
+  type WidgetAction,
+  type WidgetViewState,
+} from "./widgetStateMachine";
 import { desktopApi, isTauriRuntime, type WidgetPreferences } from "../lib/tauriBridge";
 import "../index.css";
 
 const WAVEFORM_BARS = 18;
-const EMPTY_LEVELS = Array.from({ length: WAVEFORM_BARS }, () => 0);
+const WATCHDOG_TIMEOUT_MS = 35_000;
 
 function WidgetApp() {
-  const [state, setState] = useState<WidgetState>("hidden");
-  const [writingMode, setWritingMode] = useState<WritingMode>("smart");
-  const [elapsedMs, setElapsedMs] = useState(0);
-  const [levels, setLevels] = useState<number[]>(EMPTY_LEVELS);
-  const [progress, setProgress] = useState(0);
-  const [successMessage, setSuccessMessage] = useState<string | undefined>(undefined);
-  const [errorMessage, setErrorMessage] = useState<string | undefined>(undefined);
-  const [preservedText, setPreservedText] = useState<string | undefined>(undefined);
-  const [operationId, setOperationId] = useState<string | null>(null);
+  const [view, setView] = useState<WidgetViewState>(() =>
+    createInitialWidgetState(WAVEFORM_BARS),
+  );
+  const viewRef = useRef<WidgetViewState>(view);
   const hideTimerRef = useRef<number | null>(null);
   const watchdogRef = useRef<number | null>(null);
   const [prefs, setPrefs] = useState<WidgetPreferences>({
@@ -29,6 +30,10 @@ function WidgetApp() {
     reduced_motion: false,
     waveform_style: "bars",
   });
+
+  useEffect(() => {
+    viewRef.current = view;
+  }, [view]);
 
   useEffect(() => {
     const clearTimers = () => {
@@ -46,19 +51,31 @@ function WidgetApp() {
       if (hideTimerRef.current !== null) window.clearTimeout(hideTimerRef.current);
       hideTimerRef.current = window.setTimeout(() => {
         hideTimerRef.current = null;
-        setState("hidden");
+        // Guard against a new recording starting right as an older hide timer fires.
+        if (viewRef.current.activeOpId !== null) return;
+        const next = { ...viewRef.current, state: "hidden" as const };
+        viewRef.current = next;
+        setView(next);
         void desktopApi.hideWidget();
       }, delayMs);
     };
 
-    const armWatchdog = () => {
-      if (watchdogRef.current !== null) window.clearTimeout(watchdogRef.current);
-      watchdogRef.current = window.setTimeout(() => {
-        watchdogRef.current = null;
-        setErrorMessage("Request timed out");
-        setState("error");
-        scheduleHide(2500);
-      }, 20_000);
+    const applyAction = (action: WidgetAction) => {
+      const { next, clearTimers: shouldClear, scheduleHideMs, armWatchdog } =
+        reduceWidgetState(viewRef.current, action, WAVEFORM_BARS);
+      viewRef.current = next;
+      setView(next);
+      if (shouldClear) clearTimers();
+      if (armWatchdog) {
+        if (watchdogRef.current !== null) window.clearTimeout(watchdogRef.current);
+        watchdogRef.current = window.setTimeout(() => {
+          watchdogRef.current = null;
+          applyAction({ type: "timeout" });
+        }, WATCHDOG_TIMEOUT_MS);
+      }
+      if (typeof scheduleHideMs === "number") {
+        scheduleHide(scheduleHideMs);
+      }
     };
 
     const prefersReduced =
@@ -69,11 +86,28 @@ function WidgetApp() {
     }
 
     if (!isTauriRuntime()) {
-      setState("appearing");
+      const preview = { ...viewRef.current, state: "appearing" as const };
+      viewRef.current = preview;
+      setView(preview);
       return;
     }
 
     let disposed = false;
+
+    // Hydrate current writing mode and appearance prefs immediately on mount.
+    void desktopApi
+      .getWidgetInitState()
+      .then((init) => {
+        if (disposed) return;
+        setPrefs((prev) => ({ ...init.prefs, reduced_motion: prev.reduced_motion || init.prefs.reduced_motion }));
+        const next = { ...viewRef.current, writingMode: init.writing_mode };
+        viewRef.current = next;
+        setView(next);
+      })
+      .catch(() => {
+        // Ignore if shell isn't ready yet; events will update state.
+      });
+
     const unlisteners: Array<() => void> = [];
     const register = (p: Promise<() => void>) => {
       void p.then((fn) => {
@@ -85,98 +119,63 @@ function WidgetApp() {
       });
     };
 
-    register(listen<{ event: string; operation_id?: string; payload: Record<string, unknown> }>(
-      "ipc://event",
-      ({ payload: ev }) => {
-        if (ev.event === "recording.started") {
-          clearTimers();
-          setOperationId(ev.operation_id ?? null);
-          setLevels(EMPTY_LEVELS);
-          setElapsedMs(0);
-          setProgress(0);
-          setSuccessMessage(undefined);
-          setErrorMessage(undefined);
-          setPreservedText(undefined);
-          setState("recording");
-        } else if (ev.event === "audio.level") {
-          const rms = Number(ev.payload.rms ?? 0);
-          const ms = Number(ev.payload.elapsed_ms ?? 0);
-          setElapsedMs(ms);
-          setLevels((prev) => [...prev.slice(1), rms]);
-        } else if (ev.event === "recording.stopped") {
-          setProgress(0);
-          setState("processing");
-          armWatchdog();
-        } else if (ev.event === "transcription.progress") {
-          setProgress(Number(ev.payload.percent ?? 0));
-          setState("processing");
-          armWatchdog();
-        } else if (ev.event === "transcription.completed") {
-          const text = String(ev.payload.transcript ?? "").trim();
-          if (!text) {
-            clearTimers();
-            setErrorMessage("No speech detected");
-            setState("error");
-            scheduleHide(1500);
-          } else {
-            setProgress(100);
-            setState("enhancing");
-            armWatchdog();
-          }
-        } else if (ev.event === "enhancement.started") {
-          setState("enhancing");
-          armWatchdog();
-        } else if (ev.event === "insertion.request") {
-          setState("inserting");
-          armWatchdog();
-        } else if (ev.event === "operation.cancelled") {
-          clearTimers();
-          setLevels(EMPTY_LEVELS);
-          setState("cancelled");
-          scheduleHide(900);
-        } else if (ev.event === "engine.error") {
-          clearTimers();
-          setErrorMessage(String(ev.payload.message ?? "Engine error"));
-          setState("error");
-          scheduleHide(3500);
-        }
-      },
-    ));
+    register(
+      listen<{ event: string; operation_id?: string; payload: Record<string, unknown> }>(
+        "ipc://event",
+        ({ payload: ev }) => {
+          applyAction({
+            type: "ipc",
+            event: ev.event,
+            operationId: ev.operation_id,
+            payload: ev.payload,
+          });
+        },
+      ),
+    );
 
-    register(listen<{ ok: boolean; strategy?: string; message?: string; error?: string; text?: string }>(
-      "insertion://result",
-      ({ payload }) => {
-        clearTimers();
-        if (payload.ok) {
-          const isClipboardFallback = payload.strategy === "clipboard_only";
-          setSuccessMessage(
-            payload.message ?? (isClipboardFallback ? "Copied · press Ctrl+V" : undefined),
-          );
-          setState("success");
-          scheduleHide(isClipboardFallback ? 2600 : 1500);
-        } else {
-          setSuccessMessage(undefined);
-          setErrorMessage(payload.error ?? "Insertion failed");
-          setPreservedText(payload.text);
-          setState("error");
-        }
-      },
-    ));
+    register(
+      listen<{
+        ok: boolean;
+        operation_id?: string;
+        strategy?: string;
+        message?: string;
+        error?: string;
+        text?: string;
+      }>("insertion://result", ({ payload }) => {
+        applyAction({
+          type: "insertion_result",
+          operationId: payload.operation_id,
+          payload: payload as unknown as Record<string, unknown>,
+        });
+      }),
+    );
 
-    register(listen<{ text?: string }>("insertion://preview", ({ payload }) => {
-      clearTimers();
-      setErrorMessage("Ready to copy");
-      setPreservedText(payload.text);
-      setState("error");
-    }));
+    register(
+      listen<{ operation_id?: string; text?: string }>(
+        "insertion://preview",
+        ({ payload }) => {
+          applyAction({
+            type: "insertion_preview",
+            operationId: payload.operation_id,
+            payload: payload as unknown as Record<string, unknown>,
+          });
+        },
+      ),
+    );
 
-    register(listen<WritingMode>("settings://writing-mode", ({ payload }) => {
-      setWritingMode(payload);
-    }));
+    register(
+      listen<WritingMode>("settings://writing-mode", ({ payload }) => {
+        const next = { ...viewRef.current, writingMode: payload };
+        viewRef.current = next;
+        setView(next);
+      }),
+    );
 
-    register(listen<WidgetPreferences>("settings://widget-prefs", ({ payload }) => {
-      setPrefs(payload);
-    }));
+    register(
+      listen<WidgetPreferences>("settings://widget-prefs", ({ payload }) => {
+        setPrefs(payload);
+      }),
+    );
 
     return () => {
       disposed = true;
@@ -187,14 +186,14 @@ function WidgetApp() {
 
   return (
     <FloatingWidget
-      state={state}
-      writingMode={writingMode}
-      elapsedMs={elapsedMs}
-      levels={levels}
-      progressPercent={progress}
-      successMessage={successMessage}
-      errorMessage={errorMessage}
-      preservedText={preservedText}
+      state={view.state}
+      writingMode={view.writingMode}
+      elapsedMs={view.elapsedMs}
+      levels={view.levels}
+      progressPercent={view.progress}
+      successMessage={view.successMessage}
+      errorMessage={view.errorMessage}
+      preservedText={view.preservedText}
       transparency={prefs.transparency}
       waveformStyle={prefs.waveform_style}
       animationLevel={prefs.animation_level as AnimationLevel}
@@ -203,7 +202,9 @@ function WidgetApp() {
         if (isTauriRuntime()) void desktopApi.stopRecording();
       }}
       onCancel={() => {
-        if (isTauriRuntime() && operationId) void desktopApi.cancelOperation(operationId);
+        if (isTauriRuntime() && view.activeOpId) {
+          void desktopApi.cancelOperation(view.activeOpId);
+        }
       }}
       onCopyPreserved={(text) => {
         void navigator.clipboard?.writeText(text);

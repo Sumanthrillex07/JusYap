@@ -118,6 +118,33 @@ def trim_silence_pcm16(
     return pcm16_bytes[start:end]
 
 
+def normalize_speech_pcm16(
+    pcm16_bytes: bytes,
+    *,
+    min_peak: float = 0.015,
+    target_peak: float = 0.65,
+    max_gain: float = 4.0,
+) -> bytes:
+    """Remove DC offset and gently boost quiet speech without clipping or lifting silence."""
+    sample_count = len(pcm16_bytes) // BYTES_PER_SAMPLE
+    if sample_count == 0:
+        return b""
+    usable = sample_count * BYTES_PER_SAMPLE
+    samples = struct.unpack(f"<{sample_count}h", pcm16_bytes[:usable])
+    mean = sum(samples) / sample_count
+    centered = [s - mean for s in samples]
+    max_abs = max((abs(s) for s in centered), default=0.0)
+    peak = max_abs / 32768.0
+    if peak < min_peak or peak >= target_peak:
+        if abs(mean) < 12.0:
+            return pcm16_bytes[:usable]
+        gain = 1.0
+    else:
+        gain = min(max_gain, target_peak / peak)
+    out = [max(-32768, min(32767, int(round(s * gain)))) for s in centered]
+    return struct.pack(f"<{sample_count}h", *out)
+
+
 class BoundedAudioBuffer:
     """Thread-safe bounded in-memory PCM16 buffer with soft/hard duration limits."""
 

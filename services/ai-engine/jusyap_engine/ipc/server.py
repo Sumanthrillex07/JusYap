@@ -28,6 +28,8 @@ from jusyap_engine.audio.buffer import (
     DEFAULT_SAMPLE_RATE_HZ,
     DEFAULT_SOFT_LIMIT_SECONDS,
     AudioLevels,
+    compute_pcm16_levels,
+    normalize_speech_pcm16,
     trim_silence_pcm16,
 )
 from jusyap_engine.audio.capture import (
@@ -55,6 +57,7 @@ from jusyap_engine.models.manager import ModelManager
 from jusyap_engine.providers.registry import list_transcription_providers
 from jusyap_engine.transcription import TranscriptionRequest
 from jusyap_engine.transcription.cloud_providers import (
+    filter_whisper_hallucination,
     make_groq_whisper_provider,
     make_openai_whisper_provider,
 )
@@ -94,19 +97,32 @@ class EngineServer:
             on_error=self._on_audio_error,
         )
 
-    def _emit(self, message: ResponseEnvelope | EventEnvelope) -> None:
+    def _emit(self, message: ResponseEnvelope | EventEnvelope, *, non_blocking: bool = False) -> bool:
         line = message.to_json_line()
-        with self._write_lock:
+        if non_blocking:
+            if not self._write_lock.acquire(blocking=False):
+                return False
+        else:
+            self._write_lock.acquire()
+        try:
             self._stdout.write(line + "\n")
             self._stdout.flush()
+            return True
+        finally:
+            self._write_lock.release()
 
     def emit_event(
         self,
         event: EventName,
         payload: dict[str, object],
         operation_id: str | None = None,
+        *,
+        non_blocking: bool = False,
     ) -> None:
-        self._emit(EventEnvelope(event=event, payload=payload, operation_id=operation_id))
+        self._emit(
+            EventEnvelope(event=event, payload=payload, operation_id=operation_id),
+            non_blocking=non_blocking,
+        )
 
     def _uptime_ms(self) -> int:
         return int((time.monotonic() - self._started_at) * 1000)
@@ -130,6 +146,7 @@ class EngineServer:
                 "is_speech": levels.is_speech,
             },
             operation_id=op_id,
+            non_blocking=True,
         )
 
     def _on_soft_limit(self, elapsed_ms: int) -> None:
@@ -651,6 +668,8 @@ class EngineServer:
         enh_enabled = bool(req.params.get("enhancement_enabled", False))
         enh_provider = req.params.get("enhancement_provider", "groq")
         enh_api_key = req.params.get("enhancement_api_key")
+        enh_fb_provider = req.params.get("enhancement_fallback_provider")
+        enh_fb_api_key = req.params.get("enhancement_fallback_api_key")
         app_context = req.params.get("app_context")
         app_name = app_context.get("app_name") if isinstance(app_context, dict) else None
 
@@ -681,6 +700,8 @@ class EngineServer:
                 "enhancement_enabled": enh_enabled,
                 "enhancement_provider": enh_provider if isinstance(enh_provider, str) else "groq",
                 "enhancement_api_key": enh_api_key if isinstance(enh_api_key, str) else None,
+                "enhancement_fallback_provider": enh_fb_provider if isinstance(enh_fb_provider, str) and enh_fb_provider else None,
+                "enhancement_fallback_api_key": enh_fb_api_key if isinstance(enh_fb_api_key, str) else None,
                 "app_name": app_name if isinstance(app_name, str) else None,
             }
 
@@ -690,6 +711,7 @@ class EngineServer:
                 "operation_id": op_id,
                 "device_id": device_id,
                 "sample_rate_hz": DEFAULT_SAMPLE_RATE_HZ,
+                "writing_mode": writing_mode if isinstance(writing_mode, str) else "smart",
             },
             operation_id=op_id,
         )
@@ -797,9 +819,13 @@ class EngineServer:
                     )
                     return
 
+            raw_levels = compute_pcm16_levels(trimmed, speech_rms_threshold=0.002)
+            # Remove DC offset and gently boost quiet laptop mics before STT.
+            prepared = normalize_speech_pcm16(trimmed)
+
             req = TranscriptionRequest(
                 operation_id=op_id,
-                pcm16_audio=trimmed,
+                pcm16_audio=prepared,
                 sample_rate_hz=DEFAULT_SAMPLE_RATE_HZ,
                 spoken_language=str(meta.get("spoken_language", "auto")),
                 output_language=str(meta.get("output_language", "auto")),
@@ -896,20 +922,26 @@ class EngineServer:
                 logger.info("Operation '%s' was cancelled before emitting transcript", op_id)
                 return
 
+            cleaned_transcript = filter_whisper_hallucination(
+                result.transcript,
+                audio_peak=raw_levels.peak,
+            )
+
             logger.info(
-                "STT completed for '%s': provider=%s model=%s chars=%d ms=%d",
+                "STT completed for '%s': provider=%s model=%s chars=%d ms=%d peak=%.4f",
                 op_id,
                 result.provider_id,
                 result.model_id,
-                len(result.transcript),
+                len(cleaned_transcript),
                 result.duration_ms,
+                raw_levels.peak,
             )
 
             self.emit_event(
                 EventName.TRANSCRIPTION_COMPLETED,
                 {
                     "operation_id": op_id,
-                    "transcript": result.transcript,
+                    "transcript": cleaned_transcript,
                     "detected_language": result.detected_language,
                     "provider_id": result.provider_id,
                     "model_id": result.model_id,
@@ -918,9 +950,12 @@ class EngineServer:
                 operation_id=op_id,
             )
 
-            final_text = result.transcript.strip()
+            final_text = cleaned_transcript.strip()
             if not final_text:
                 logger.info("Empty transcript for '%s'; skipping insertion", op_id)
+                return
+
+            if self._is_cancelled(op_id):
                 return
 
             writing_mode_str = str(meta.get("writing_mode", "smart"))
@@ -928,6 +963,10 @@ class EngineServer:
             enh_provider = str(meta.get("enhancement_provider", "groq"))
             enh_key = meta.get("enhancement_api_key")
             enh_key_str = enh_key if isinstance(enh_key, str) and enh_key.strip() else None
+            enh_fb_provider = meta.get("enhancement_fallback_provider")
+            enh_fb_provider_str = enh_fb_provider if isinstance(enh_fb_provider, str) and enh_fb_provider.strip() else None
+            enh_fb_key = meta.get("enhancement_fallback_api_key")
+            enh_fb_key_str = enh_fb_key if isinstance(enh_fb_key, str) and enh_fb_key.strip() else None
 
             if enh_enabled and (enh_provider == "ollama" or enh_key_str):
                 try:
@@ -952,6 +991,8 @@ class EngineServer:
                         ),
                         primary_provider=enh_provider,
                         primary_api_key=enh_key_str,
+                        fallback_provider=enh_fb_provider_str,
+                        fallback_api_key=enh_fb_key_str,
                     )
                     final_text = enh_res.enhanced_text
                     logger.info(
@@ -965,7 +1006,7 @@ class EngineServer:
                         EventName.ENHANCEMENT_COMPLETED,
                         {
                             "operation_id": op_id,
-                            "original_text": result.transcript,
+                            "original_text": cleaned_transcript,
                             "enhanced_text": final_text,
                             "provider_id": enh_res.provider_id,
                             "model_id": enh_res.model_id,
@@ -986,13 +1027,17 @@ class EngineServer:
                     bool(enh_key_str),
                 )
 
+            if self._is_cancelled(op_id):
+                logger.info("Operation '%s' was cancelled before insertion", op_id)
+                return
+
             logger.info("Emitting insertion.request for '%s' (chars=%d)", op_id, len(final_text))
             self.emit_event(
                 EventName.INSERTION_REQUEST,
                 {
                     "operation_id": op_id,
                     "text": final_text,
-                    "original_text": result.transcript,
+                    "original_text": cleaned_transcript,
                     "writing_mode": writing_mode_str,
                     "preserve_original": True,
                 },

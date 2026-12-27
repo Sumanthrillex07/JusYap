@@ -49,7 +49,7 @@ def to_mono_pcm16_16khz(
     src_channels: int,
     dst_rate_hz: int = DEFAULT_SAMPLE_RATE_HZ,
 ) -> bytes:
-    """Downmix interleaved PCM16 audio to mono and resample to target rate in memory."""
+    """Downmix interleaved PCM16 audio to mono and anti-alias resample to target rate."""
     if not pcm16_bytes:
         return b""
     import numpy as np
@@ -62,10 +62,24 @@ def to_mono_pcm16_16khz(
         samples = samples[:frame_count].reshape(-1, src_channels).mean(axis=1)
 
     if src_rate_hz != dst_rate_hz and samples.size > 1:
-        out_len = max(1, int(round(samples.size * (dst_rate_hz / src_rate_hz))))
-        src_x = np.linspace(0.0, 1.0, num=samples.size, endpoint=False)
-        dst_x = np.linspace(0.0, 1.0, num=out_len, endpoint=False)
-        samples = np.interp(dst_x, src_x, samples)
+        if src_rate_hz > dst_rate_hz and src_rate_hz % dst_rate_hz == 0:
+            # Exact box-average decimation (e.g. 48 kHz -> 16 kHz = 3:1) prevents
+            # high-frequency hiss/sibilance from aliasing down into the speech band.
+            factor = src_rate_hz // dst_rate_hz
+            usable = (samples.size // factor) * factor
+            if usable == 0:
+                return b""
+            samples = samples[:usable].reshape(-1, factor).mean(axis=1)
+        else:
+            if src_rate_hz > dst_rate_hz:
+                # Lightweight moving-average low-pass pre-filter before linear resample.
+                k = max(2, int(round(src_rate_hz / dst_rate_hz)))
+                kernel = np.ones(k, dtype=np.float32) / float(k)
+                samples = np.convolve(samples, kernel, mode="same")
+            out_len = max(1, int(round(samples.size * (dst_rate_hz / src_rate_hz))))
+            src_x = np.linspace(0.0, 1.0, num=samples.size, endpoint=False)
+            dst_x = np.linspace(0.0, 1.0, num=out_len, endpoint=False)
+            samples = np.interp(dst_x, src_x, samples)
 
     return np.clip(np.round(samples), -32768, 32767).astype(np.int16).tobytes()
 

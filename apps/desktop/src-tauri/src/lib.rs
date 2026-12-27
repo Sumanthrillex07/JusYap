@@ -341,6 +341,20 @@ fn set_widget_preferences(
 }
 
 #[tauri::command]
+fn get_widget_init_state(state: State<'_, AppState>) -> serde_json::Value {
+    let writing_mode = state
+        .default_writing_mode
+        .lock()
+        .map(|m| m.clone())
+        .unwrap_or_else(|_| "smart".to_string());
+    let prefs = state.widget.lock().map(|w| w.clone()).unwrap_or_default();
+    serde_json::json!({
+        "writing_mode": writing_mode,
+        "prefs": prefs,
+    })
+}
+
+#[tauri::command]
 fn show_widget(app: tauri::AppHandle, state: State<'_, AppState>) {
     let prefs = state.widget.lock().map(|w| w.clone()).unwrap_or_default();
     let w_handle = app.clone();
@@ -484,14 +498,20 @@ pub fn run() {
             let emit_handle = handle.clone();
             state.supervisor.set_event_callback(Arc::new(move |ev| {
                 if ev.event == "recording.started" {
-                    let prefs = emit_handle
+                    let (prefs, target_hwnd) = emit_handle
                         .try_state::<AppState>()
-                        .and_then(|s| s.widget.lock().ok().map(|w| w.clone()))
+                        .map(|s| {
+                            let p = s.widget.lock().ok().map(|w| w.clone()).unwrap_or_default();
+                            let h = ev.operation_id.as_deref().and_then(|id| {
+                                s.target_window_handles.lock().ok().and_then(|m| m.get(id).copied())
+                            });
+                            (p, h)
+                        })
                         .unwrap_or_default();
                     let w_handle = emit_handle.clone();
                     // Never block the stdout IPC reader thread on Win32 window calls.
                     let _ = emit_handle.run_on_main_thread(move || {
-                        widget::show_and_position_widget(&w_handle, &prefs);
+                        widget::show_and_position_widget_for(&w_handle, &prefs, target_hwnd);
                     });
                 }
                 if matches!(
@@ -502,6 +522,13 @@ pub fn run() {
                         if let Ok(mut active) = s.active_operation_id.lock() {
                             if ev.operation_id.is_some() && *active == ev.operation_id {
                                 *active = None;
+                            }
+                        }
+                        if matches!(ev.event.as_str(), "operation.cancelled" | "engine.error") {
+                            if let Some(op_id) = ev.operation_id.as_deref() {
+                                if let Ok(mut targets) = s.target_window_handles.lock() {
+                                    targets.remove(op_id);
+                                }
                             }
                         }
                     }
@@ -559,9 +586,11 @@ pub fn run() {
                                 return;
                             }
 
-                            let target_hwnd = ins_handle
-                                .try_state::<AppState>()
-                                .and_then(|s| s.target_window_handle.lock().ok().and_then(|mut h| h.take()));
+                            let target_hwnd = ins_handle.try_state::<AppState>().and_then(|s| {
+                                op_id.as_deref().and_then(|id| {
+                                    s.target_window_handles.lock().ok().and_then(|mut m| m.remove(id))
+                                })
+                            });
 
                             let inserter = ClipboardTextInserter::new();
                             match inserter.insert_into(&text_owned, behavior, target_hwnd) {
@@ -666,6 +695,7 @@ pub fn run() {
             delete_provider_api_key,
             set_enhancement_preferences,
             set_widget_preferences,
+            get_widget_init_state,
             show_widget,
             hide_widget,
             get_active_app_context,

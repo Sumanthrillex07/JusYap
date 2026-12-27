@@ -13,6 +13,8 @@ Fallback runs ONLY when explicitly configured by the user.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+import re
+import threading
 from typing import Any
 
 import httpx
@@ -36,7 +38,7 @@ ENHANCEMENT_PROVIDER_SPECS: tuple[EnhancementProviderSpec, ...] = (
     EnhancementProviderSpec(
         provider_id="groq",
         display_name="Groq",
-        recommended_model="llama-3.1-8b-instant",
+        recommended_model="openai/gpt-oss-20b",
         requires_api_key=True,
         is_local=False,
         default_base_url="https://api.groq.com/openai/v1",
@@ -113,7 +115,62 @@ _NON_CHAT_TOKENS = (
     "distil-whisper",
 )
 
+_SHARED_CLIENT_LOCK = threading.Lock()
+_SHARED_HTTP_CLIENT: httpx.Client | None = None
+
 _MODEL_CACHE: dict[tuple[str, str], str] = {}
+
+_PREAMBLE_RE = re.compile(
+    r"^(?:here(?:'s| is)\s+(?:the\s+)?(?:polished|edited|revised|corrected|clean(?:ed)?|final)\s*(?:text|version|transcript)?\s*[:\-]\s*|"
+    r"(?:polished|edited|revised|corrected|output|final\s+text)\s*[:\-]\s*)",
+    re.IGNORECASE,
+)
+
+
+def _get_shared_client(timeout_seconds: float) -> httpx.Client:
+    """Reuse a keep-alive HTTP client across calls to eliminate repeated TLS handshakes."""
+    global _SHARED_HTTP_CLIENT
+    with _SHARED_CLIENT_LOCK:
+        if _SHARED_HTTP_CLIENT is None or _SHARED_HTTP_CLIENT.is_closed:
+            _SHARED_HTTP_CLIENT = httpx.Client(
+                timeout=max(15.0, timeout_seconds),
+                limits=httpx.Limits(max_connections=8, max_keepalive_connections=4),
+            )
+        return _SHARED_HTTP_CLIENT
+
+
+def sanitize_enhanced_text(raw: str, original: str) -> str:
+    """Clean LLM formatting leaks and guard against runaway hallucinated rewrites."""
+    orig = original.strip()
+    text = raw.strip()
+    if not text:
+        return orig
+
+    # Strip accidental XML wrapper echo.
+    text = re.sub(r"</?transcript>", "", text, flags=re.IGNORECASE).strip()
+    # Strip common single-line preambles.
+    text = _PREAMBLE_RE.sub("", text).strip()
+    # Strip wrapping quotes only if the speaker didn't include them.
+    if (
+        len(text) >= 2
+        and text[0] == text[-1]
+        and text[0] in ('"', "'", "“")
+        and not (orig.startswith(text[0]) and orig.endswith(text[-1]))
+    ):
+        text = text[1:-1].strip()
+    if len(text) >= 2 and text.startswith("“") and text.endswith("”") and not orig.startswith("“"):
+        text = text[1:-1].strip()
+
+    if not text:
+        return orig
+
+    # Runaway hallucination guard: never let enhancement balloon a short dictation into an essay.
+    orig_words = len(orig.split())
+    out_words = len(text.split())
+    if orig_words > 0 and out_words > max(int(orig_words * 2.8), orig_words + 18):
+        return orig
+
+    return text
 
 
 def _pick_chat_model(model_ids: list[str]) -> str | None:
@@ -190,8 +247,8 @@ def enhance_with_provider(
     system_prompt = build_system_prompt(request.writing_mode, request.output_language)
     user_prompt = build_user_prompt(request.transcript, request.app_name)
 
-    http = client or httpx.Client(timeout=request.timeout_seconds)
-    should_close = client is None
+    http = client or _get_shared_client(request.timeout_seconds)
+    max_tokens = max(256, min(2048, len(request.transcript) * 3 + 64))
     try:
         if provider_id in ("groq", "openai", "ollama", "openai_compatible"):
             headers = {"Content-Type": "application/json"}
@@ -205,9 +262,11 @@ def enhance_with_provider(
                 return http.post(
                     f"{resolved_base}/chat/completions",
                     headers=headers,
+                    timeout=request.timeout_seconds,
                     json={
                         "model": model_name,
-                        "temperature": 0.2,
+                        "temperature": 0.0,
+                        "max_tokens": max_tokens,
                         "messages": [
                             {"role": "system", "content": system_prompt},
                             {"role": "user", "content": user_prompt},
@@ -244,10 +303,11 @@ def enhance_with_provider(
             resp = http.post(
                 f"{resolved_base}/models/{chosen_model}:generateContent",
                 params={"key": key},
+                timeout=request.timeout_seconds,
                 json={
                     "system_instruction": {"parts": [{"text": system_prompt}]},
                     "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
-                    "generationConfig": {"temperature": 0.2},
+                    "generationConfig": {"temperature": 0.0, "maxOutputTokens": max_tokens},
                 },
             )
             if resp.status_code in (401, 403):
@@ -264,10 +324,11 @@ def enhance_with_provider(
                     "anthropic-version": "2023-06-01",
                     "content-type": "application/json",
                 },
+                timeout=request.timeout_seconds,
                 json={
                     "model": chosen_model,
-                    "max_tokens": 2048,
-                    "temperature": 0.2,
+                    "max_tokens": max_tokens,
+                    "temperature": 0.0,
                     "system": system_prompt,
                     "messages": [{"role": "user", "content": user_prompt}],
                 },
@@ -286,10 +347,8 @@ def enhance_with_provider(
         raise EnhancementError(f"Request to '{provider_id}' failed: {exc}") from exc
     except (KeyError, IndexError, ValueError, TypeError) as exc:
         raise EnhancementError(f"Unexpected response format from '{provider_id}': {exc}") from exc
-    finally:
-        if should_close:
-            http.close()
 
+    text = sanitize_enhanced_text(text, request.transcript)
     if not text:
         raise EnhancementError(f"Provider '{provider_id}' returned an empty response.")
 

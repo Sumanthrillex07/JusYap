@@ -122,11 +122,15 @@ impl ClipboardTextInserter {
     fn focus_window(target: windows_sys::Win32::Foundation::HWND) -> bool {
         use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
         use windows_sys::Win32::UI::WindowsAndMessaging::{
-            GetForegroundWindow, GetWindowThreadProcessId, IsWindow, SetForegroundWindow,
+            BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, IsIconic, IsWindow,
+            SetForegroundWindow, ShowWindow, SW_RESTORE,
         };
 
         if target.is_null() || unsafe { IsWindow(target) } == 0 {
             return false;
+        }
+        if unsafe { IsIconic(target) } != 0 {
+            unsafe { ShowWindow(target, SW_RESTORE) };
         }
         let fg = unsafe { GetForegroundWindow() };
         if fg == target {
@@ -148,6 +152,7 @@ impl ClipboardTextInserter {
             && target_thread != fg_thread
             && unsafe { AttachThreadInput(my_thread, target_thread, 1) } != 0;
 
+        let _ = unsafe { BringWindowToTop(target) };
         let _ = unsafe { SetForegroundWindow(target) };
 
         if attached_target {
@@ -157,7 +162,8 @@ impl ClipboardTextInserter {
             unsafe { AttachThreadInput(my_thread, fg_thread, 0) };
         }
 
-        thread::sleep(Duration::from_millis(60));
+        // Give the target app time to activate and restore its text caret.
+        thread::sleep(Duration::from_millis(80));
         unsafe { GetForegroundWindow() == target }
     }
 
@@ -249,7 +255,7 @@ impl ClipboardTextInserter {
 
         // First give the user a short window to physically release shortcut keys.
         let mut waited_ms = 0u64;
-        while waited_ms < 360 {
+        while waited_ms < 450 {
             let any_down = modifiers
                 .iter()
                 .any(|(vk, _)| unsafe { GetAsyncKeyState(*vk as i32) } < 0);
@@ -261,32 +267,42 @@ impl ClipboardTextInserter {
         }
 
         // Force-release any modifier still logically held so Ctrl+V isn't turned into
-        // Ctrl+Shift+V or Ctrl+Alt+V.
+        // Ctrl+Shift+V or Ctrl+Alt+V. When releasing Alt/Win, mask with unassigned VK 0xE8
+        // so classic Windows apps do not jump focus into the menu bar / Start menu.
         let mut released_any = false;
+        let mut released_menu_or_win = false;
         for (vk, extended) in modifiers {
             if unsafe { GetAsyncKeyState(*vk as i32) } < 0 {
+                if matches!(*vk, VK_LMENU | VK_RMENU | VK_LWIN | VK_RWIN) {
+                    released_menu_or_win = true;
+                }
                 let _ = Self::send_key(*vk, true, *extended);
                 released_any = true;
             }
         }
+        if released_menu_or_win {
+            // Unassigned virtual key mask prevents solo Alt/Win key-up side effects.
+            let _ = Self::send_key(0xE8, false, false);
+            let _ = Self::send_key(0xE8, true, false);
+        }
         if released_any {
-            thread::sleep(Duration::from_millis(15));
+            thread::sleep(Duration::from_millis(20));
         }
     }
 
     fn trigger_paste_shortcut() -> Result<(), InsertionError> {
         #[cfg(target_os = "windows")]
         {
-            use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_LCONTROL, VK_V};
+            use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_CONTROL, VK_V};
 
             Self::release_held_modifiers();
-            Self::send_key(VK_LCONTROL, false, false)?;
+            Self::send_key(VK_CONTROL, false, false)?;
             thread::sleep(Duration::from_millis(20));
             Self::send_key(VK_V, false, false)?;
             thread::sleep(Duration::from_millis(25));
             let up_v = Self::send_key(VK_V, true, false);
             thread::sleep(Duration::from_millis(15));
-            let up_ctrl = Self::send_key(VK_LCONTROL, true, false);
+            let up_ctrl = Self::send_key(VK_CONTROL, true, false);
             up_v?;
             up_ctrl?;
             Ok(())
@@ -364,7 +380,7 @@ impl ClipboardTextInserter {
         // Restore previous clipboard text after a generous delay so slow web/Electron apps
         // finish reading CF_UNICODETEXT before the clipboard changes back.
         if let Some(prev) = previous_text {
-            let restore_delay_ms = if text.len() > 4000 { 2000 } else { 1500 };
+            let restore_delay_ms = if text.len() > 4000 { 2200 } else { 1500 };
             thread::spawn(move || {
                 thread::sleep(Duration::from_millis(restore_delay_ms));
                 #[cfg(target_os = "windows")]

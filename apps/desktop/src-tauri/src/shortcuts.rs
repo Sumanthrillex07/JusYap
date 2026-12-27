@@ -41,17 +41,16 @@ pub fn start_recording_op(app: &AppHandle) -> Result<String, String> {
             GetForegroundWindow, GetWindowThreadProcessId,
         };
         let fg = unsafe { GetForegroundWindow() };
-        let mut new_target = None;
         if !fg.is_null() {
             let mut pid: u32 = 0;
             unsafe { GetWindowThreadProcessId(fg, &mut pid) };
-            // Save only external app windows so we never treat JusYap itself as the paste target.
+            // Save only external app windows keyed by op_id so overlapping recordings never
+            // clobber each other and JusYap itself is never treated as the paste target.
             if pid != 0 && pid != std::process::id() {
-                new_target = Some(fg as isize);
+                if let Ok(mut targets) = state.target_window_handles.lock() {
+                    targets.insert(op_id.clone(), fg as isize);
+                }
             }
-        }
-        if let Ok(mut target) = state.target_window_handle.lock() {
-            *target = new_target;
         }
     }
     let mode = resolve_writing_mode(ctx.as_ref(), &mappings, &default_mode);
@@ -98,6 +97,15 @@ pub fn start_recording_op(app: &AppHandle) -> Result<String, String> {
         .map(|p| p.clone())
         .unwrap_or_else(|_| "groq".to_string());
     let enh_api_key = crate::credentials::get_api_key(&enh_provider);
+    let enh_fallback_provider = state
+        .fallback_enhancement_provider
+        .lock()
+        .ok()
+        .and_then(|f| f.clone())
+        .filter(|s| !s.trim().is_empty());
+    let enh_fallback_api_key = enh_fallback_provider
+        .as_deref()
+        .and_then(crate::credentials::get_api_key);
 
     let mut params = BTreeMap::new();
     params.insert("operation_id".to_string(), Value::String(op_id.clone()));
@@ -114,6 +122,12 @@ pub fn start_recording_op(app: &AppHandle) -> Result<String, String> {
     if let Some(key) = enh_api_key {
         params.insert("enhancement_api_key".to_string(), Value::String(key));
     }
+    if let Some(fb) = enh_fallback_provider {
+        params.insert("enhancement_fallback_provider".to_string(), Value::String(fb));
+        if let Some(fb_key) = enh_fallback_api_key {
+            params.insert("enhancement_fallback_api_key".to_string(), Value::String(fb_key));
+        }
+    }
     if let Some(app_ctx) = ctx {
         if let Ok(val) = serde_json::to_value(app_ctx) {
             params.insert("app_context".to_string(), val);
@@ -123,10 +137,15 @@ pub fn start_recording_op(app: &AppHandle) -> Result<String, String> {
         params.insert("device_id".to_string(), Value::String(dev));
     }
 
-    state
+    if let Err(err) = state
         .supervisor
         .request("recording.start", params, Duration::from_secs(10))
-        .map_err(|e| e.to_string())?;
+    {
+        if let Ok(mut targets) = state.target_window_handles.lock() {
+            targets.remove(&op_id);
+        }
+        return Err(err.to_string());
+    }
 
     if let Ok(mut active) = state.active_operation_id.lock() {
         *active = Some(op_id.clone());

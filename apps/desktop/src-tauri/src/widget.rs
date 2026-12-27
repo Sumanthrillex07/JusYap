@@ -1,4 +1,5 @@
-//! Floating desktop widget window controller with multi-monitor positioning.
+//! Floating desktop widget window controller with multi-monitor positioning
+//! and strict non-activating window styles on Windows.
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, PhysicalPosition};
@@ -59,63 +60,143 @@ pub fn dimensions_for(size: WidgetSize) -> (f64, f64) {
     }
 }
 
-/// Position and show the floating widget without stealing focus from the target app.
-pub fn show_and_position_widget(app: &AppHandle, prefs: &WidgetPreferences) {
+#[cfg(target_os = "windows")]
+fn ensure_no_activate_style(hwnd: windows_sys::Win32::Foundation::HWND) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    };
+    unsafe {
+        let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let desired = ex_style | (WS_EX_NOACTIVATE as isize) | (WS_EX_TOOLWINDOW as isize);
+        if desired != ex_style {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, desired);
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn active_monitor_work_area(
+    preferred_hwnd: Option<isize>,
+) -> Option<(i32, i32, i32, i32, f64)> {
+    use windows_sys::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsWindow};
+
+    let target = preferred_hwnd
+        .map(|h| h as windows_sys::Win32::Foundation::HWND)
+        .filter(|h| !h.is_null() && unsafe { IsWindow(*h) } != 0)
+        .unwrap_or_else(|| unsafe { GetForegroundWindow() });
+
+    let monitor = unsafe { MonitorFromWindow(target, MONITOR_DEFAULTTONEAREST) };
+    if monitor.is_null() {
+        return None;
+    }
+    let mut info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        rcMonitor: unsafe { std::mem::zeroed() },
+        rcWork: unsafe { std::mem::zeroed() },
+        dwFlags: 0,
+    };
+    if unsafe { GetMonitorInfoW(monitor, &mut info) } == 0 {
+        return None;
+    }
+    let left = info.rcWork.left;
+    let top = info.rcWork.top;
+    let width = info.rcWork.right - info.rcWork.left;
+    let height = info.rcWork.bottom - info.rcWork.top;
+    if width <= 0 || height <= 0 {
+        return None;
+    }
+    Some((left, top, width, height, 1.0))
+}
+
+/// Position and show the floating widget on the active monitor without ever stealing focus
+/// from the target application (including when clicking Stop/Cancel on the pill).
+pub fn show_and_position_widget_for(
+    app: &AppHandle,
+    prefs: &WidgetPreferences,
+    preferred_hwnd: Option<isize>,
+) {
     let Some(win) = app.get_webview_window("widget") else {
         return;
     };
 
     let (w, h) = dimensions_for(prefs.size);
-    let _ = win.set_size(LogicalSize::new(w, h));
+    let margin_x = 24.0;
+    let margin_y = 28.0;
 
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::Graphics::Gdi::UpdateWindow;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_SHOWWINDOW,
+        };
+
+        if let Ok(hwnd_wrap) = win.hwnd() {
+            let hwnd = hwnd_wrap.0 as windows_sys::Win32::Foundation::HWND;
+            ensure_no_activate_style(hwnd);
+
+            let scale = win.scale_factor().unwrap_or(1.0);
+            let pw = (w * scale).round() as i32;
+            let ph = (h * scale).round() as i32;
+            let mx = (margin_x * scale).round() as i32;
+            let my = (margin_y * scale).round() as i32;
+
+            let (px, py) = if let Some((left, top, width, height, _)) =
+                active_monitor_work_area(preferred_hwnd)
+            {
+                match prefs.position {
+                    WidgetPosition::BottomCenter => (left + (width - pw) / 2, top + height - ph - my),
+                    WidgetPosition::TopCenter => (left + (width - pw) / 2, top + my),
+                    WidgetPosition::BottomRight => (left + width - pw - mx, top + height - ph - my),
+                    WidgetPosition::TopRight => (left + width - pw - mx, top + my),
+                }
+            } else {
+                (400, 600)
+            };
+
+            unsafe {
+                SetWindowPos(
+                    hwnd,
+                    HWND_TOPMOST,
+                    px,
+                    py,
+                    pw,
+                    ph,
+                    SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                );
+                UpdateWindow(hwnd);
+            }
+            return;
+        }
+    }
+
+    let _ = preferred_hwnd;
+    let _ = win.set_size(LogicalSize::new(w, h));
     if let Ok(Some(monitor)) = win.current_monitor().or_else(|_| win.primary_monitor()) {
         let scale = monitor.scale_factor();
         let mon_pos = monitor.position();
         let mon_size = monitor.size();
         let mon_w = mon_size.width as f64 / scale;
         let mon_h = mon_size.height as f64 / scale;
-        let margin_x = 24.0;
-        let margin_y = 48.0;
-
         let (lx, ly) = match prefs.position {
             WidgetPosition::BottomCenter => ((mon_w - w) / 2.0, mon_h - h - margin_y),
             WidgetPosition::TopCenter => ((mon_w - w) / 2.0, margin_y),
             WidgetPosition::BottomRight => (mon_w - w - margin_x, mon_h - h - margin_y),
             WidgetPosition::TopRight => (mon_w - w - margin_x, margin_y),
         };
-
         let px = mon_pos.x + (lx * scale).round() as i32;
         let py = mon_pos.y + (ly * scale).round() as i32;
-        let pw = (w * scale).round() as i32;
-        let ph = (h * scale).round() as i32;
-
-        #[cfg(target_os = "windows")]
-        {
-            use windows_sys::Win32::UI::WindowsAndMessaging::{
-                SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_SHOWWINDOW,
-            };
-            if let Ok(hwnd) = win.hwnd() {
-                unsafe {
-                    SetWindowPos(
-                        hwnd.0 as _,
-                        HWND_TOPMOST,
-                        px,
-                        py,
-                        pw,
-                        ph,
-                        SWP_NOACTIVATE | SWP_SHOWWINDOW,
-                    );
-                }
-                return;
-            }
-        }
-
         let _ = win.set_position(PhysicalPosition::new(px, py));
     } else {
         let _ = win.set_position(LogicalPosition::new(400.0, 600.0));
     }
-
     let _ = win.show();
+}
+
+pub fn show_and_position_widget(app: &AppHandle, prefs: &WidgetPreferences) {
+    show_and_position_widget_for(app, prefs, None);
 }
 
 pub fn hide_widget(app: &AppHandle) {

@@ -6,6 +6,7 @@ use crate::ipc::supervisor::{EngineSupervisor, SupervisorStatus};
 use crate::storage::{HistoryMode, HistoryStore};
 use crate::widget::WidgetPreferences;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
@@ -73,9 +74,10 @@ pub struct AppState {
     pub diagnostic_logging: Mutex<bool>,
     pub history_store: Mutex<Option<HistoryStore>>,
     pub active_operation_id: Mutex<Option<String>>,
-    /// Saved external foreground window handle (`HWND as isize`) captured when recording starts
-    /// so we can restore focus if our window/widget accidentally took it before pasting.
-    pub target_window_handle: Mutex<Option<isize>>,
+    /// Saved external foreground window handles (`HWND as isize`) keyed by `operation_id`
+    /// so concurrent/overlapping dictations always restore focus to the exact window where
+    /// each recording started.
+    pub target_window_handles: Mutex<HashMap<String, isize>>,
     next_op_id: AtomicU64,
 }
 
@@ -115,7 +117,7 @@ impl AppState {
             diagnostic_logging: Mutex::new(true),
             history_store: Mutex::new(None),
             active_operation_id: Mutex::new(None),
-            target_window_handle: Mutex::new(None),
+            target_window_handles: Mutex::new(HashMap::new()),
             next_op_id: AtomicU64::new(1),
         }
     }

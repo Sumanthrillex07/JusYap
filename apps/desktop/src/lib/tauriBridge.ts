@@ -238,6 +238,10 @@ export const desktopApi = {
     }),
   setWidgetPreferences: (prefs: WidgetPreferences) =>
     invokeCommand<WidgetPreferences>("set_widget_preferences", { prefs }),
+  getWidgetInitState: () =>
+    invokeCommand<{ writing_mode: WritingMode; prefs: WidgetPreferences }>(
+      "get_widget_init_state",
+    ),
   showWidget: () => invokeCommand<void>("show_widget"),
   hideWidget: () => invokeCommand<void>("hide_widget"),
   getActiveAppContext: () => invokeCommand<DetectedAppContext>("get_active_app_context"),

@@ -1,0 +1,115 @@
+import { describe, expect, it } from "vitest";
+import { createInitialWidgetState, reduceWidgetState } from "../widgetStateMachine";
+
+describe("widgetStateMachine", () => {
+  it("runs complete recording -> transcribing -> enhancing -> inserting -> inserted flow", () => {
+    let s = createInitialWidgetState(8);
+
+    let step = reduceWidgetState(
+      s,
+      { type: "ipc", event: "recording.started", operationId: "op-1", payload: { writing_mode: "developer" } },
+      8,
+    );
+    s = step.next;
+    expect(s.state).toBe("recording");
+    expect(s.writingMode).toBe("developer");
+    expect(s.activeOpId).toBe("op-1");
+    expect(step.clearTimers).toBe(true);
+
+    s = reduceWidgetState(
+      s,
+      { type: "ipc", event: "audio.level", operationId: "op-1", payload: { rms: 0.4, elapsed_ms: 1200 } },
+      8,
+    ).next;
+    expect(s.elapsedMs).toBe(1200);
+    expect(s.levels[7]).toBe(0.4);
+
+    step = reduceWidgetState(s, { type: "ipc", event: "recording.stopped", operationId: "op-1" }, 8);
+    expect(step.next.state).toBe("processing");
+    expect(step.armWatchdog).toBe(true);
+    s = step.next;
+
+    s = reduceWidgetState(
+      s,
+      { type: "ipc", event: "transcription.completed", operationId: "op-1", payload: { transcript: "ship it" } },
+      8,
+    ).next;
+    expect(s.state).toBe("enhancing");
+
+    s = reduceWidgetState(s, { type: "ipc", event: "insertion.request", operationId: "op-1" }, 8).next;
+    expect(s.state).toBe("inserting");
+
+    step = reduceWidgetState(
+      s,
+      { type: "insertion_result", operationId: "op-1", payload: { ok: true, strategy: "clipboard_paste" } },
+      8,
+    );
+    expect(step.next.state).toBe("success");
+    expect(step.next.successMessage).toBeUndefined();
+    expect(step.scheduleHideMs).toBe(1500);
+  });
+
+  it("ignores stale events from an older operation", () => {
+    let s = reduceWidgetState(
+      createInitialWidgetState(8),
+      { type: "ipc", event: "recording.started", operationId: "op-2", payload: { writing_mode: "casual" } },
+      8,
+    ).next;
+
+    // Stale cancel & error from op-1 MUST be dropped.
+    expect(
+      reduceWidgetState(s, { type: "ipc", event: "operation.cancelled", operationId: "op-1" }, 8).next,
+    ).toBe(s);
+    expect(
+      reduceWidgetState(s, { type: "ipc", event: "engine.error", operationId: "op-1", payload: { message: "old" } }, 8)
+        .next,
+    ).toBe(s);
+    expect(
+      reduceWidgetState(s, { type: "insertion_result", operationId: "op-1", payload: { ok: false, error: "old" } }, 8)
+        .next,
+    ).toBe(s);
+  });
+
+  it("shows honest clipboard fallback message instead of Inserted", () => {
+    const active = reduceWidgetState(
+      createInitialWidgetState(8),
+      { type: "ipc", event: "recording.started", operationId: "op-3", payload: {} },
+      8,
+    ).next;
+    const step = reduceWidgetState(
+      active,
+      {
+        type: "insertion_result",
+        operationId: "op-3",
+        payload: { ok: true, strategy: "clipboard_only", message: "Copied (Admin app) · Ctrl+V" },
+      },
+      8,
+    );
+    expect(step.next.state).toBe("success");
+    expect(step.next.successMessage).toBe("Copied (Admin app) · Ctrl+V");
+    expect(step.scheduleHideMs).toBe(2600);
+  });
+
+  it("handles empty transcript and timeout safely without overwriting success", () => {
+    const active = reduceWidgetState(
+      createInitialWidgetState(8),
+      { type: "ipc", event: "recording.started", operationId: "op-4", payload: {} },
+      8,
+    ).next;
+    const emptyStep = reduceWidgetState(
+      active,
+      { type: "ipc", event: "transcription.completed", operationId: "op-4", payload: { transcript: "   " } },
+      8,
+    );
+    expect(emptyStep.next.state).toBe("error");
+    expect(emptyStep.next.errorMessage).toBe("No speech detected");
+    expect(emptyStep.scheduleHideMs).toBe(1500);
+
+    const successState = reduceWidgetState(
+      active,
+      { type: "insertion_result", operationId: "op-4", payload: { ok: true, strategy: "clipboard_paste" } },
+      8,
+    ).next;
+    expect(reduceWidgetState(successState, { type: "timeout" }, 8).next).toBe(successState);
+  });
+});
