@@ -175,14 +175,7 @@ export function App() {
                     <span>·</span>
                     <span>Open source &amp; free</span>
                     <span>·</span>
-                    <a
-                      href={LINKS.macActionsBuild}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="underline underline-offset-4 hover:text-[#171717]"
-                    >
-                      macOS Apple Silicon build
-                    </a>
+                    <span>macOS &amp; Linux coming soon</span>
                   </p>
                 </motion.div>
 
@@ -530,7 +523,7 @@ export function App() {
                 <ul className="space-y-2 text-[#666660]">
                   <li><a href={LINKS.downloadWindowsExe} className="hover:text-[#171717]">Windows (.exe)</a></li>
                   <li><a href={LINKS.downloadWindowsMsi} className="hover:text-[#171717]">Windows (.msi)</a></li>
-                  <li><a href={LINKS.macActionsBuild} target="_blank" rel="noreferrer" className="hover:text-[#171717]">macOS (ARM64)</a></li>
+                  <li className="text-[#858585]">macOS &amp; Linux (coming soon)</li>
                   <li><a href={LINKS.releases} target="_blank" rel="noreferrer" className="hover:text-[#171717]">Releases</a></li>
                 </ul>
               </div>

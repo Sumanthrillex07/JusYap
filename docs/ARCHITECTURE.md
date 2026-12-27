@@ -48,5 +48,5 @@ flowchart LR
 
 ## Platform Notes
 
-- **Windows x64:** Primary development environment. Requires `rustup` (`x86_64-pc-windows-msvc`), Visual Studio C++ Build Tools, and WebView2 Runtime.
-- **macOS ARM64:** Built and validated via GitHub Actions `macos-14` runner and real Apple Silicon device testing. Requires Accessibility permission for global text insertion and Microphone permission for capture.
+- **Windows x64:** Primary supported platform. Requires `rustup` (`x86_64-pc-windows-msvc`), Visual Studio C++ Build Tools, and WebView2 Runtime.
+- **macOS & Linux:** Planned for a future release.

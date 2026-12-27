@@ -5,8 +5,6 @@ export const LINKS = {
     "https://github.com/Sumanthrillex07/JusYap/releases/download/v0.1.9/JusYap_0.1.9_x64-setup.exe",
   downloadWindowsMsi:
     "https://github.com/Sumanthrillex07/JusYap/releases/download/v0.1.9/JusYap_0.1.9_x64_en-US.msi",
-  macActionsBuild:
-    "https://github.com/Sumanthrillex07/JusYap/actions/runs/52107093344",
   license: "https://github.com/Sumanthrillex07/JusYap/blob/main/LICENSE",
 } as const;
 
@@ -165,7 +163,7 @@ export const FAQS: ReadonlyArray<{ q: string; a: string }> = [
   },
   {
     q: "Which platforms are supported?",
-    a: "Windows x64 installers (.exe and .msi) are available right now on GitHub Releases. macOS Apple Silicon (ARM64) builds are also built via GitHub Actions — see the Releases page for the latest download link. Linux support is planned later.",
+    a: "Windows x64 installers (.exe and .msi) are available right now on GitHub Releases. macOS and Linux support are planned for a future release.",
   },
   {
     q: "Is it really free? How do I get started?",

@@ -1,8 +1,8 @@
 # Build & Release
 
 ## Targets
-1. **Windows x64** (`x86_64-pc-windows-msvc`) — MSI/NSIS installer
-2. **macOS Apple Silicon** (`aarch64-apple-darwin`) — DMG
+1. **Windows x64** (`x86_64-pc-windows-msvc`) — MSI/NSIS installer *(available now)*
+2. **macOS** & **Linux** — planned for a future release
 
 ## Sidecar Packaging (Phase 1+)
 Build the target-triple-suffixed sidecar binary into `apps/desktop/src-tauri/binaries/`:

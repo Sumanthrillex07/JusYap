@@ -19,6 +19,6 @@ pip install -e ".[audio,cloud,dev]"
 python -m pytest -v
 ```
 
-Build the standalone sidecar binary with `scripts/build_sidecar.ps1` (Windows x64) or `scripts/build_sidecar.sh` (macOS ARM64).
+Build the standalone sidecar binary with `scripts/build_sidecar.ps1` (Windows x64). macOS and Linux support are planned for a future release.
 
 See the root [README](../../README.md) and [IPC Protocol Specification](../../docs/IPC_PROTOCOL.md).

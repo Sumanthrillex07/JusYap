@@ -4,7 +4,7 @@
 
 ### Just yap. We'll handle the typing.
 
-A free, open-source, voice-first AI desktop app for **Windows x64** and **macOS Apple Silicon (ARM64)**.  
+A free, open-source, voice-first AI desktop app for **Windows x64** *(macOS and Linux coming in a future release)*.  
 Press a shortcut, speak naturally in any language, and watch clean, ready-to-send text appear right at your cursor — **no accounts, no subscriptions, and zero permanent audio storage.**
 
 [**Website**](https://jusyap.vercel.app) · [**Download v0.1.9**](https://github.com/Sumanthrillex07/JusYap/releases/tag/v0.1.9) · [**All Releases**](https://github.com/Sumanthrillex07/JusYap/releases) · [**Documentation**](docs/ARCHITECTURE.md)
@@ -26,9 +26,8 @@ Standalone installers — **no Python installation required.**
 |---|---|---|
 | **Windows x64 (NSIS)** | [**`JusYap_0.1.9_x64-setup.exe`**](https://github.com/Sumanthrillex07/JusYap/releases/download/v0.1.9/JusYap_0.1.9_x64-setup.exe) | **Recommended.** Unsigned `v0.1.x` build — if SmartScreen warns, click **More info → Run anyway**. |
 | **Windows x64 (MSI)** | [**`JusYap_0.1.9_x64_en-US.msi`**](https://github.com/Sumanthrillex07/JusYap/releases/download/v0.1.9/JusYap_0.1.9_x64_en-US.msi) | Alternative enterprise/MSI installer for Windows 10/11 x64. |
-| **macOS Apple Silicon (ARM64)** | [**Release Build Artifacts**](https://github.com/Sumanthrillex07/JusYap/actions/workflows/release.yml) | Unsigned `v0.1.x` `.dmg` — right-click → **Open** on first launch, then grant **Microphone** & **Accessibility** permissions. |
 
-> **Linux** support is planned for a future release.
+> **macOS** and **Linux** support are planned for a future release.
 
 ---
 
@@ -36,21 +35,21 @@ Standalone installers — **no Python installation required.**
 
 1. **Install & launch JusYap.**
 2. **Add your API key (BYOK):** Open **AI Models**, paste a **Groq** *(default — ultra-fast)* or **OpenAI** API key, and click **Save**.
-   - Keys are stored strictly in **Windows Credential Manager** / **macOS Keychain**.
+   - Keys are stored strictly in **Windows Credential Manager**.
    - *Prefer offline transcription?* Switch **Transcription** to **Faster-Whisper (Local)** or **whisper.cpp** (local models are only downloaded with your explicit consent).
 3. **Choose your shortcuts** in **Shortcuts** *(both support conflict detection & one-click presets)*:
-   - **Dictate:** `Ctrl+Shift+Space` *(macOS: `Cmd+Shift+Space`)* — presets include `Ctrl+Alt+Space` & `Ctrl+Shift+D`. Supports **Toggle-to-speak** and **Hold-to-speak**.
-   - **Paste Last Transcript:** `Ctrl+Alt+V` *(macOS: `Cmd+Alt+V`)* — pastes your latest transcript at the current cursor from anywhere.
+   - **Dictate:** `Ctrl+Shift+Space` — presets include `Ctrl+Alt+Space` & `Ctrl+Shift+D`. Supports **Toggle-to-speak** and **Hold-to-speak**.
+   - **Paste Last Transcript:** `Ctrl+Alt+V` — pastes your latest transcript at the current cursor from anywhere.
 4. **Start yapping:** Click inside Notepad, VS Code, Gmail, Slack, WhatsApp, or any browser text box → press your shortcut → speak → stop → clean text lands right at your cursor.
 
 ---
 
 ## Default Keyboard Shortcuts
 
-| Action | Windows | macOS | Configurable |
-|---|---|---|---|
-| Start / Stop Dictation | `Ctrl+Shift+Space` | `Cmd+Shift+Space` | Yes (**Shortcuts** → presets & custom) |
-| Paste Last Transcript | `Ctrl+Alt+V` | `Cmd+Alt+V` | Yes (**Shortcuts** → conflict checked) |
+| Action | Shortcut (Windows) | Configurable |
+|---|---|---|
+| Start / Stop Dictation | `Ctrl+Shift+Space` | Yes (**Shortcuts** → presets & custom) |
+| Paste Last Transcript | `Ctrl+Alt+V` | Yes (**Shortcuts** → conflict checked) |
 
 ---
 
@@ -77,7 +76,7 @@ Standalone installers — **no Python installation required.**
 ## Privacy & Security by Default
 
 - **Memory-only audio** — microphone buffers live strictly in RAM, are zeroed on stop/cancel, and are **never saved to disk**.
-- **OS-native credential storage** — API keys live only in **Windows Credential Manager** / **macOS Keychain** (never in SQLite, configs, logs, or frontend storage).
+- **OS-native credential storage** — API keys live only in **Windows Credential Manager** (never in SQLite, configs, logs, or frontend storage).
 - **Local-first storage** — your last 10 final transcripts stay in local SQLite on your device; optional full **History** (`Basic` / `Advanced`) is **disabled by default**.
 - **No silent cloud fallback** — explicit-only provider fallback; raw transcript preserved if enhancement fails.
 - **No mandatory accounts, no telemetry** — analytics are **disabled by default** (opt-in only).
@@ -119,7 +118,7 @@ JusYap/
 ├── shared/                       # JSON Schema Draft 2020-12 IPC specs, TS contracts, design tokens
 ├── docs/                         # Architecture, IPC, providers, security, build, testing
 ├── scripts/                      # Sidecar builders (PowerShell & bash), schema validator, env check
-└── .github/workflows/            # Multi-platform CI & Release Build (Windows x64 + macOS ARM64)
+└── .github/workflows/            # CI & Release Build workflows
 ```
 
 ---
@@ -129,7 +128,7 @@ JusYap/
 ### Prerequisites
 - **Node.js 20+** & `npm`
 - **Python 3.11+** & `pyinstaller`
-- **Rust (`rustup`)** — Windows: VS C++ Build Tools + Windows SDK; macOS: Xcode Command Line Tools
+- **Rust (`rustup`)** — Windows: VS C++ Build Tools + Windows SDK
 
 ```bash
 # 1. Validate IPC schemas & run Python tests (incl. real stdio subprocess E2E)
@@ -148,9 +147,8 @@ cd apps/desktop/src-tauri && cargo test && cd ../../..
 # 5. Run live desktop app in dev mode
 cd apps/desktop && npm run tauri dev
 
-# 6. Build standalone sidecar + installers
-pwsh scripts/build_sidecar.ps1        # Windows x64
-# bash scripts/build_sidecar.sh       # macOS ARM64
+# 6. Build standalone sidecar + installers (Windows x64)
+pwsh scripts/build_sidecar.ps1
 cd apps/desktop && npm run tauri build -- --config src-tauri/tauri.bundle.conf.json
 ```
 
@@ -163,7 +161,7 @@ See [Development Guide](docs/DEVELOPMENT.md) and [Build & Release](docs/BUILD_AN
 | Doc | Contents |
 |---|---|
 | [Architecture](docs/ARCHITECTURE.md) | Monorepo layout, process boundaries, lifecycle |
-| [Development Guide](docs/DEVELOPMENT.md) | Local setup for Windows & macOS |
+| [Development Guide](docs/DEVELOPMENT.md) | Local setup & build guide |
 | [IPC Protocol](docs/IPC_PROTOCOL.md) | NDJSON `stdin`/`stdout` message schemas (`v1.0.0`) |
 | [Audio Engine](docs/AUDIO_ENGINE.md) | Capture, resampling, silence trimming, limits |
 | [Transcription Providers](docs/TRANSCRIPTION_PROVIDERS.md) | Cloud & local STT setup and extension guide |
@@ -184,7 +182,8 @@ See [Development Guide](docs/DEVELOPMENT.md) and [Build & Release](docs/BUILD_AN
 - [x] **Phase 5:** Signature floating widget (`widget.html`), 10 states, real RMS waveform, multi-monitor, zero DWM ghost border
 - [x] **Phase 6:** Native `ApplicationContextProvider`, browser title matching, editable app-to-mode mappings, hardened Win32 cursor insertion
 - [x] **Phase 7:** 11-section Settings UI (incl. **Recent**), 10-screen Onboarding, SQLite recent-10 + optional History
-- [x] **Phase 8:** Public **`v0.1.9`** release — Windows x64 `.exe`/`.msi`, macOS ARM64 CI `.dmg`, live marketing site ([jusyap.vercel.app](https://jusyap.vercel.app)), UTF-8 multilingual stdio, **`Ctrl+Alt+V`** paste-last shortcut, and **Personal Dictionary**
+- [x] **Phase 8:** Public **`v0.1.9`** release — Windows x64 `.exe`/`.msi`, live marketing site ([jusyap.vercel.app](https://jusyap.vercel.app)), UTF-8 multilingual stdio, **`Ctrl+Alt+V`** paste-last shortcut, and **Personal Dictionary**
+- [ ] **Future:** macOS and Linux support
 
 ---
 
