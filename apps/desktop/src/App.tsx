@@ -175,6 +175,7 @@ export function App() {
   const [diagnosticLogging, setDiagnosticLogging] = useState(true);
   const [historyEntries, setHistoryEntries] = useState<HistoryEntry[]>([]);
   const [historySearch, setHistorySearch] = useState("");
+  const [releaseChannel, setReleaseChannel] = useState<"stable" | "beta">("stable");
   const [activeOpId, setActiveOpId] = useState<string | null>(null);
   const [shortcutMessage, setShortcutMessage] = useState<string | null>(null);
   const [engineStatus, setEngineStatus] = useState<SupervisorStatus | null>(null);
@@ -1544,6 +1545,26 @@ export function App() {
                 <div className="flex justify-between py-2">
                   <dt className="text-[var(--jy-text-secondary)]">Audio Retention</dt>
                   <dd>In-memory only (never saved)</dd>
+                </div>
+                <div className="flex items-center justify-between py-2">
+                  <dt className="text-[var(--jy-text-secondary)]">Release Channel</dt>
+                  <dd>
+                    <select
+                      aria-label="Release channel"
+                      value={releaseChannel}
+                      onChange={(e) => setReleaseChannel(e.target.value as "stable" | "beta")}
+                      className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] bg-[var(--jy-bg)] px-2.5 py-1 text-xs"
+                    >
+                      <option value="stable">Stable</option>
+                      <option value="beta">Beta (opt-in)</option>
+                    </select>
+                  </dd>
+                </div>
+                <div className="flex justify-between py-2">
+                  <dt className="text-[var(--jy-text-secondary)]">Updates</dt>
+                  <dd className="text-[var(--jy-text-secondary)]">
+                    Signed updates · Confirmation required
+                  </dd>
                 </div>
               </dl>
             </section>
