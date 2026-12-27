@@ -1,4 +1,7 @@
-//! Active application context detection abstraction (Phase 6).
+//! Active application context detection abstraction & mapping engine (Phase 6).
+
+pub mod mapping;
+pub mod native;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;

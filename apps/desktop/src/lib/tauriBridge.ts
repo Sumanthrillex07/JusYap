@@ -11,6 +11,18 @@ import type { AnimationLevel, RecordingMode, WritingMode } from "@shared/contrac
 export type WidgetPosition = "bottom_center" | "top_center" | "bottom_right" | "top_right";
 export type WidgetSize = "compact" | "normal" | "large";
 
+export interface AppModeMapping {
+  pattern: string;
+  mode: WritingMode;
+}
+
+export interface DetectedAppContext {
+  app_name: string;
+  app_id: string;
+  window_title?: string;
+  is_browser: boolean;
+}
+
 export interface WidgetPreferences {
   position: WidgetPosition;
   size: WidgetSize;
@@ -105,6 +117,7 @@ export interface SettingsSnapshot {
   fallback_enhancement_provider: string | null;
   shortcut: ShortcutConfig;
   widget: WidgetPreferences;
+  app_mappings: AppModeMapping[];
   active_operation_id: string | null;
   engine: SupervisorStatus;
 }
@@ -209,4 +222,7 @@ export const desktopApi = {
     invokeCommand<WidgetPreferences>("set_widget_preferences", { prefs }),
   showWidget: () => invokeCommand<void>("show_widget"),
   hideWidget: () => invokeCommand<void>("hide_widget"),
+  getActiveAppContext: () => invokeCommand<DetectedAppContext>("get_active_app_context"),
+  setAppMappings: (mappings: AppModeMapping[]) =>
+    invokeCommand<AppModeMapping[]>("set_app_mappings", { mappings }),
 };

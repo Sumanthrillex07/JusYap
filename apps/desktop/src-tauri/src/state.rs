@@ -1,5 +1,6 @@
 //! Application state shared across Tauri commands, global shortcuts, and the system tray.
 
+use crate::context::mapping::{default_mappings, AppModeMapping};
 use crate::insertion::InsertionBehavior;
 use crate::ipc::supervisor::{EngineSupervisor, SupervisorStatus};
 use crate::widget::WidgetPreferences;
@@ -41,6 +42,7 @@ pub struct SettingsSnapshot {
     pub fallback_enhancement_provider: Option<String>,
     pub shortcut: ShortcutConfig,
     pub widget: WidgetPreferences,
+    pub app_mappings: Vec<AppModeMapping>,
     pub active_operation_id: Option<String>,
     pub engine: SupervisorStatus,
 }
@@ -59,6 +61,7 @@ pub struct AppState {
     pub fallback_enhancement_provider: Mutex<Option<String>>,
     pub shortcut: Mutex<ShortcutConfig>,
     pub widget: Mutex<WidgetPreferences>,
+    pub app_mappings: Mutex<Vec<AppModeMapping>>,
     pub active_operation_id: Mutex<Option<String>>,
     next_op_id: AtomicU64,
 }
@@ -82,6 +85,7 @@ impl AppState {
                 recording_mode: RecordingMode::Toggle,
             }),
             widget: Mutex::new(WidgetPreferences::default()),
+            app_mappings: Mutex::new(default_mappings()),
             active_operation_id: Mutex::new(None),
             next_op_id: AtomicU64::new(1),
         }
@@ -140,6 +144,11 @@ impl AppState {
                     recording_mode: RecordingMode::Toggle,
                 }),
             widget: self.widget.lock().map(|w| w.clone()).unwrap_or_default(),
+            app_mappings: self
+                .app_mappings
+                .lock()
+                .map(|m| m.clone())
+                .unwrap_or_else(|_| default_mappings()),
             active_operation_id: self.active_operation_id.lock().ok().and_then(|v| v.clone()),
             engine: self.supervisor.status(),
         }

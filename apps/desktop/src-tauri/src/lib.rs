@@ -268,6 +268,25 @@ fn hide_widget(app: tauri::AppHandle) {
 }
 
 #[tauri::command]
+fn get_active_app_context() -> Result<context::ApplicationContext, String> {
+    use context::ApplicationContextProvider;
+    context::native::NativeContextProvider::new()
+        .current_context()
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_app_mappings(
+    state: State<'_, AppState>,
+    mappings: Vec<context::mapping::AppModeMapping>,
+) -> Vec<context::mapping::AppModeMapping> {
+    if let Ok(mut guard) = state.app_mappings.lock() {
+        *guard = mappings.clone();
+    }
+    mappings
+}
+
+#[tauri::command]
 fn set_enhancement_preferences(
     state: State<'_, AppState>,
     enabled: bool,
@@ -442,7 +461,9 @@ pub fn run() {
             set_enhancement_preferences,
             set_widget_preferences,
             show_widget,
-            hide_widget
+            hide_widget,
+            get_active_app_context,
+            set_app_mappings
         ])
         .build(tauri::generate_context!())
         .expect("error while building JusYap desktop application");

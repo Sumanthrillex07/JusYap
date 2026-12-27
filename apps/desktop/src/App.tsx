@@ -12,7 +12,9 @@ import {
   desktopApi,
   isTauriRuntime,
   type AppInfo,
+  type AppModeMapping,
   type AudioDeviceInfo,
+  type DetectedAppContext,
   type EngineHealth,
   type InsertionBehavior,
   type ModelListResult,
@@ -43,7 +45,7 @@ const NAV_ITEMS: ReadonlyArray<{
   { id: "transcription", label: "Transcription" },
   { id: "ai-models", label: "AI Models" },
   { id: "writing", label: "Writing" },
-  { id: "applications", label: "Applications", phase: "P6" },
+  { id: "applications", label: "Applications" },
   { id: "appearance", label: "Appearance" },
   { id: "privacy", label: "Privacy", phase: "P7" },
   { id: "about", label: "About" },
@@ -157,6 +159,12 @@ export function App() {
     reduced_motion: false,
     waveform_style: "bars",
   });
+  const [appMappings, setAppMappings] = useState<AppModeMapping[]>(
+    DEFAULT_APP_WRITING_MODES.map(({ appName, mode }) => ({ pattern: appName, mode })),
+  );
+  const [newAppPattern, setNewAppPattern] = useState("");
+  const [newAppMode, setNewAppMode] = useState<WritingMode>("smart");
+  const [detectedApp, setDetectedApp] = useState<DetectedAppContext | null>(null);
   const [activeOpId, setActiveOpId] = useState<string | null>(null);
   const [shortcutMessage, setShortcutMessage] = useState<string | null>(null);
   const [engineStatus, setEngineStatus] = useState<SupervisorStatus | null>(null);
@@ -443,6 +451,25 @@ export function App() {
     if (!inTauri) return;
     try {
       await desktopApi.setWidgetPreferences(next);
+    } catch (err) {
+      setEngineError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleSaveAppMappings = async (next: AppModeMapping[]) => {
+    setAppMappings(next);
+    if (!inTauri) return;
+    try {
+      await desktopApi.setAppMappings(next);
+    } catch (err) {
+      setEngineError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleDetectCurrentApp = async () => {
+    if (!inTauri) return;
+    try {
+      setDetectedApp(await desktopApi.getActiveAppContext());
     } catch (err) {
       setEngineError(err instanceof Error ? err.message : String(err));
     }
@@ -1181,6 +1208,111 @@ export function App() {
             </div>
           )}
 
+          {section === "applications" && (
+            <div className="space-y-5">
+              <section className="jy-card p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-semibold">Application Context Mapping</h2>
+                    <p className="text-xs text-[var(--jy-text-secondary)]">
+                      Automatically selects a writing mode based on the active window or browser title. Unknown apps use your global default.
+                    </p>
+                  </div>
+                  {inTauri ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleDetectCurrentApp()}
+                      className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] px-3 py-1.5 text-xs font-medium cursor-pointer"
+                    >
+                      Detect Active App
+                    </button>
+                  ) : null}
+                </div>
+
+                {detectedApp ? (
+                  <p className="rounded-[var(--jy-radius-sm)] bg-[var(--jy-bg)] border border-[var(--jy-border-subtle)] px-3 py-2 text-xs font-code">
+                    {detectedApp.app_name} ({detectedApp.app_id})
+                    {detectedApp.window_title ? ` — ${detectedApp.window_title}` : ""}
+                  </p>
+                ) : null}
+
+                <ul className="divide-y divide-[var(--jy-border-subtle)] text-xs">
+                  {appMappings.map((m, idx) => (
+                    <li key={`${m.pattern}-${idx}`} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
+                      <span className="font-medium">{m.pattern}</span>
+                      <div className="flex items-center gap-2">
+                        <select
+                          aria-label={`Writing mode for ${m.pattern}`}
+                          value={m.mode}
+                          onChange={(e) => {
+                            const next = appMappings.map((item, i) =>
+                              i === idx ? { ...item, mode: e.target.value as WritingMode } : item,
+                            );
+                            void handleSaveAppMappings(next);
+                          }}
+                          className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] bg-[var(--jy-bg)] px-2.5 py-1 text-xs"
+                        >
+                          {WRITING_MODE_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${m.pattern}`}
+                          onClick={() =>
+                            void handleSaveAppMappings(appMappings.filter((_, i) => i !== idx))
+                          }
+                          className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] px-2.5 py-1 text-[11px] text-[var(--jy-text-secondary)] cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+
+                <div className="flex flex-wrap gap-2 pt-2 border-t border-[var(--jy-border-subtle)] text-xs">
+                  <input
+                    type="text"
+                    placeholder="App name or window title (e.g. Obsidian)"
+                    value={newAppPattern}
+                    onChange={(e) => setNewAppPattern(e.target.value)}
+                    className="flex-1 min-w-[180px] rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] bg-[var(--jy-bg)] px-3 py-1.5 text-xs"
+                  />
+                  <select
+                    aria-label="New mapping writing mode"
+                    value={newAppMode}
+                    onChange={(e) => setNewAppMode(e.target.value as WritingMode)}
+                    className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] bg-[var(--jy-bg)] px-2.5 py-1.5 text-xs"
+                  >
+                    {WRITING_MODE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const trimmed = newAppPattern.trim();
+                      if (!trimmed) return;
+                      void handleSaveAppMappings([
+                        ...appMappings,
+                        { pattern: trimmed, mode: newAppMode },
+                      ]);
+                      setNewAppPattern("");
+                    }}
+                    className="rounded-[var(--jy-radius-sm)] bg-[var(--jy-text-primary)] text-[var(--jy-surface)] px-3.5 py-1.5 text-xs font-medium cursor-pointer"
+                  >
+                    Add Mapping
+                  </button>
+                </div>
+              </section>
+            </div>
+          )}
+
           {section === "appearance" && (
             <div className="space-y-5">
               <section className="jy-card p-5 space-y-4">
@@ -1355,17 +1487,10 @@ export function App() {
             </section>
           )}
 
-          {section !== "general" &&
-            section !== "voice" &&
-            section !== "shortcuts" &&
-            section !== "transcription" &&
-            section !== "ai-models" &&
-            section !== "writing" &&
-            section !== "appearance" &&
-            section !== "about" && (
+          {section === "privacy" && (
             <section className="jy-card p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-sm font-semibold">Scheduled for {NAV_ITEMS.find((i) => i.id === section)?.phase}</h2>
+                <h2 className="text-sm font-semibold">Scheduled for P7</h2>
                 <span className="rounded-[var(--jy-radius-pill)] border border-[var(--jy-border)] bg-[var(--jy-bg)] px-2.5 py-0.5 text-[10px] font-medium text-[var(--jy-text-muted)]">
                   Not wired yet
                 </span>
@@ -1373,18 +1498,6 @@ export function App() {
               <p className="text-xs text-[var(--jy-text-secondary)]">
                 Controls are intentionally omitted here until their real native or Python backend is implemented. No placeholder buttons or mock data.
               </p>
-              {section === "applications" && (
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {DEFAULT_APP_WRITING_MODES.map(({ appName, mode }) => (
-                    <span
-                      key={appName}
-                      className="rounded-[var(--jy-radius-pill)] border border-[var(--jy-border-subtle)] bg-[var(--jy-bg)] px-2.5 py-0.5 text-[11px] text-[var(--jy-text-secondary)]"
-                    >
-                      <strong className="font-medium text-[var(--jy-text-primary)]">{appName}</strong> · {mode}
-                    </span>
-                  ))}
-                </div>
-              )}
             </section>
           )}
         </div>

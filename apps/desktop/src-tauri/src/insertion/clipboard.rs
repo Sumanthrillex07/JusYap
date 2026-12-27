@@ -124,9 +124,11 @@ impl TextInserter for ClipboardTextInserter {
             return Err(err);
         }
 
+        // Scale clipboard restore delay slightly for large text/multiline pastes.
         if let Some(prev) = previous_text {
+            let restore_delay_ms = if text.len() > 4000 { 450 } else { 220 };
             thread::spawn(move || {
-                thread::sleep(Duration::from_millis(220));
+                thread::sleep(Duration::from_millis(restore_delay_ms));
                 if let Ok(mut cb) = Clipboard::new() {
                     let _ = cb.set_text(prev);
                 }

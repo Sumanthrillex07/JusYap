@@ -85,6 +85,17 @@ describe("JusYap Phase 1 Settings Shell", () => {
     expect(screen.getByText(/Enable AI Text Enhancement/i)).toBeInTheDocument();
   });
 
+  it("allows editing application context mappings", () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Applications" }));
+    expect(screen.getByLabelText("Writing mode for VS Code")).toHaveValue("developer");
+    fireEvent.change(screen.getByPlaceholderText(/App name or window title/i), {
+      target: { value: "Obsidian" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add Mapping" }));
+    expect(screen.getByLabelText("Writing mode for Obsidian")).toBeInTheDocument();
+  });
+
   it("shows honest non-wired status on upcoming phase sections", () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: /Privacy/i }));

@@ -1,5 +1,8 @@
 //! Global keyboard shortcut registration supporting toggle-to-speak and hold-to-speak.
 
+use crate::context::mapping::resolve_writing_mode;
+use crate::context::native::NativeContextProvider;
+use crate::context::ApplicationContextProvider;
 use crate::state::{AppState, RecordingMode, ShortcutConfig};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -21,11 +24,18 @@ pub fn start_recording_op(app: &AppHandle) -> Result<String, String> {
     }
 
     let op_id = state.next_operation_id();
-    let mode = state
+    let default_mode = state
         .default_writing_mode
         .lock()
         .map(|m| m.clone())
         .unwrap_or_else(|_| "smart".to_string());
+    let mappings = state
+        .app_mappings
+        .lock()
+        .map(|m| m.clone())
+        .unwrap_or_default();
+    let ctx = NativeContextProvider::new().current_context().ok();
+    let mode = resolve_writing_mode(ctx.as_ref(), &mappings, &default_mode);
     let rec_mode = state
         .shortcut
         .lock()
@@ -39,7 +49,12 @@ pub fn start_recording_op(app: &AppHandle) -> Result<String, String> {
     let mut params = BTreeMap::new();
     params.insert("operation_id".to_string(), Value::String(op_id.clone()));
     params.insert("recording_mode".to_string(), Value::String(rec_mode.to_string()));
-    params.insert("writing_mode".to_string(), Value::String(mode));
+    params.insert("writing_mode".to_string(), Value::String(mode.clone()));
+    if let Some(app_ctx) = ctx {
+        if let Ok(val) = serde_json::to_value(app_ctx) {
+            params.insert("app_context".to_string(), val);
+        }
+    }
     if let Some(dev) = device_id {
         params.insert("device_id".to_string(), Value::String(dev));
     }
