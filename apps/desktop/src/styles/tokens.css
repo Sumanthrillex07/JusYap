@@ -1,0 +1,71 @@
+/*
+ * JusYap Design Tokens — Soft Utility (Warm Beige Minimalism)
+ * Mirrors shared/contracts/design-tokens.json.
+ * Contrast-tuned for WCAG AA readability in both Light and Dark themes.
+ */
+
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+  --jy-bg: #F5F0E8;
+  --jy-surface: #FBF8F2;
+  --jy-surface-elevated: #FFFDF9;
+  --jy-secondary: #E8DFD0;
+  --jy-border: #D6C7B5;
+  --jy-border-subtle: #E5DAC9;
+  --jy-accent: #A89580;
+  --jy-accent-dark: #82705E;
+  --jy-accent-soft: #EFE7DA;
+  --jy-text-primary: #34302B;
+  --jy-text-secondary: #6A5F55;
+  --jy-text-muted: #8C8073;
+  --jy-status-success: #4A6E53;
+  --jy-status-warning: #9A6728;
+  --jy-status-error: #A2463A;
+  --jy-shadow-soft: 0 1px 2px rgba(52, 48, 43, 0.05), 0 8px 24px -12px rgba(52, 48, 43, 0.12);
+  --jy-shadow-widget: 0 12px 32px -8px rgba(52, 48, 43, 0.18), 0 2px 6px rgba(52, 48, 43, 0.06);
+  --jy-focus-ring: #82705E;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --jy-bg: #1B1815;
+  --jy-surface: #24201C;
+  --jy-surface-elevated: #2D2823;
+  --jy-secondary: #342E28;
+  --jy-border: #463E36;
+  --jy-border-subtle: #332D27;
+  --jy-accent: #B9A58F;
+  --jy-accent-dark: #CFBFA9;
+  --jy-accent-soft: #362F28;
+  --jy-text-primary: #F2ECE3;
+  --jy-text-secondary: #C4B7A8;
+  --jy-text-muted: #95887A;
+  --jy-status-success: #82B08C;
+  --jy-status-warning: #D9A462;
+  --jy-status-error: #DC7A6D;
+  --jy-shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.3), 0 10px 28px -12px rgba(0, 0, 0, 0.45);
+  --jy-shadow-widget: 0 16px 36px -8px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.3);
+  --jy-focus-ring: #CFBFA9;
+}
+
+:root {
+  --jy-font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --jy-font-serif: "Instrument Serif", Georgia, "Times New Roman", serif;
+  --jy-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --jy-radius-sm: 8px;
+  --jy-radius-md: 12px;
+  --jy-radius-lg: 16px;
+  --jy-radius-pill: 9999px;
+
+  --jy-transition-fast: 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --jy-transition-base: 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --jy-transition-fast: 0ms;
+    --jy-transition-base: 0ms;
+  }
+}

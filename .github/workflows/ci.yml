@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  schemas-and-python:
+    name: Schemas & Python Engine
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e "./services/ai-engine[dev]"
+      - name: Validate IPC JSON schemas
+        run: python scripts/validate_schemas.py
+      - name: Run Python tests
+        working-directory: services/ai-engine
+        run: python -m pytest
+
+  frontend:
+    name: Desktop Frontend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: Install dependencies
+        working-directory: apps/desktop
+        run: npm ci
+      - name: Typecheck & Build
+        working-directory: apps/desktop
+        run: npm run build
+      - name: Test
+        working-directory: apps/desktop
+        run: npm test
+
+  rust-check:
+    name: Tauri Rust Check (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-14]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build frontend dist for Tauri context
+        working-directory: apps/desktop
+        run: |
+          npm ci
+          npm run build
+      - name: Check & test Rust crate
+        working-directory: apps/desktop/src-tauri
+        run: |
+          cargo check
+          cargo test

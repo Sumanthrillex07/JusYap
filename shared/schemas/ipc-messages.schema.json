@@ -1,0 +1,178 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jusyap.dev/schemas/ipc-messages.schema.json",
+  "title": "JusYap IPC Message Payloads",
+  "description": "Payload schemas for JusYap IPC v1.0.0 requests, responses, and events.",
+  "$defs": {
+    "WritingMode": {
+      "type": "string",
+      "enum": ["standard", "smart", "professional", "developer", "casual"]
+    },
+    "RecordingMode": {
+      "type": "string",
+      "enum": ["toggle", "hold"]
+    },
+    "ApplicationContext": {
+      "type": "object",
+      "required": ["app_name", "app_id"],
+      "additionalProperties": false,
+      "properties": {
+        "app_name": { "type": "string" },
+        "app_id": { "type": "string" },
+        "window_title": { "type": "string" },
+        "is_browser": { "type": "boolean" }
+      }
+    },
+    "EngineInitParams": {
+      "type": "object",
+      "required": ["client_version", "platform", "arch"],
+      "additionalProperties": false,
+      "properties": {
+        "client_version": { "type": "string" },
+        "platform": { "type": "string", "enum": ["windows", "macos", "linux"] },
+        "arch": { "type": "string" },
+        "models_dir": { "type": "string" },
+        "log_level": { "type": "string", "enum": ["debug", "info", "warning", "error"] }
+      }
+    },
+    "EngineHealthResult": {
+      "type": "object",
+      "required": ["status", "engine_version", "protocol_version", "uptime_ms", "active_operation_id"],
+      "additionalProperties": false,
+      "properties": {
+        "status": { "type": "string", "enum": ["ready", "degraded", "busy", "shutting_down"] },
+        "engine_version": { "type": "string" },
+        "protocol_version": { "type": "string", "const": "1.0.0" },
+        "uptime_ms": { "type": "integer", "minimum": 0 },
+        "active_operation_id": { "type": ["string", "null"] },
+        "loaded_model_id": { "type": ["string", "null"] },
+        "audio_backend": { "type": "string" }
+      }
+    },
+    "RecordingStartParams": {
+      "type": "object",
+      "required": ["operation_id", "recording_mode", "writing_mode"],
+      "additionalProperties": false,
+      "properties": {
+        "operation_id": { "type": "string", "minLength": 1 },
+        "recording_mode": { "$ref": "#/$defs/RecordingMode" },
+        "writing_mode": { "$ref": "#/$defs/WritingMode" },
+        "device_id": { "type": ["string", "null"] },
+        "soft_limit_seconds": { "type": "integer", "minimum": 10, "maximum": 3600 },
+        "hard_limit_seconds": { "type": "integer", "minimum": 30, "maximum": 7200 },
+        "enable_noise_suppression": { "type": "boolean" },
+        "enable_agc": { "type": "boolean" },
+        "enable_vad": { "type": "boolean" },
+        "enable_live_transcription": { "type": "boolean" },
+        "spoken_language": { "type": "string" },
+        "output_language": { "type": "string" },
+        "app_context": { "$ref": "#/$defs/ApplicationContext" }
+      }
+    },
+    "RecordingStopParams": {
+      "type": "object",
+      "required": ["operation_id"],
+      "additionalProperties": false,
+      "properties": {
+        "operation_id": { "type": "string", "minLength": 1 }
+      }
+    },
+    "OperationCancelParams": {
+      "type": "object",
+      "required": ["operation_id"],
+      "additionalProperties": false,
+      "properties": {
+        "operation_id": { "type": "string", "minLength": 1 },
+        "reason": { "type": "string" }
+      }
+    },
+    "AudioLevelPayload": {
+      "type": "object",
+      "required": ["operation_id", "rms", "peak", "elapsed_ms", "is_speech"],
+      "additionalProperties": false,
+      "properties": {
+        "operation_id": { "type": "string" },
+        "rms": { "type": "number", "minimum": 0, "maximum": 1 },
+        "peak": { "type": "number", "minimum": 0, "maximum": 1 },
+        "elapsed_ms": { "type": "integer", "minimum": 0 },
+        "is_speech": { "type": "boolean" }
+      }
+    },
+    "TranscriptionProgressPayload": {
+      "type": "object",
+      "required": ["operation_id", "chunk_index", "total_chunks", "percent"],
+      "additionalProperties": false,
+      "properties": {
+        "operation_id": { "type": "string" },
+        "chunk_index": { "type": "integer", "minimum": 0 },
+        "total_chunks": { "type": "integer", "minimum": 1 },
+        "percent": { "type": "number", "minimum": 0, "maximum": 100 },
+        "partial_text": { "type": "string" },
+        "is_live": { "type": "boolean" }
+      }
+    },
+    "TranscriptionCompletedPayload": {
+      "type": "object",
+      "required": ["operation_id", "transcript", "provider_id", "model_id", "duration_ms"],
+      "additionalProperties": false,
+      "properties": {
+        "operation_id": { "type": "string" },
+        "transcript": { "type": "string" },
+        "detected_language": { "type": ["string", "null"] },
+        "provider_id": { "type": "string" },
+        "model_id": { "type": "string" },
+        "duration_ms": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "EnhancementStartedPayload": {
+      "type": "object",
+      "required": ["operation_id", "provider_id", "model_id", "writing_mode"],
+      "additionalProperties": false,
+      "properties": {
+        "operation_id": { "type": "string" },
+        "provider_id": { "type": "string" },
+        "model_id": { "type": "string" },
+        "writing_mode": { "$ref": "#/$defs/WritingMode" }
+      }
+    },
+    "EnhancementCompletedPayload": {
+      "type": "object",
+      "required": ["operation_id", "original_text", "enhanced_text", "provider_id", "model_id", "writing_mode", "used_fallback"],
+      "additionalProperties": false,
+      "properties": {
+        "operation_id": { "type": "string" },
+        "original_text": { "type": "string" },
+        "enhanced_text": { "type": "string" },
+        "provider_id": { "type": "string" },
+        "model_id": { "type": "string" },
+        "writing_mode": { "$ref": "#/$defs/WritingMode" },
+        "used_fallback": { "type": "boolean" }
+      }
+    },
+    "InsertionRequestPayload": {
+      "type": "object",
+      "required": ["operation_id", "text", "preserve_original"],
+      "additionalProperties": false,
+      "properties": {
+        "operation_id": { "type": "string" },
+        "text": { "type": "string" },
+        "original_text": { "type": "string" },
+        "writing_mode": { "$ref": "#/$defs/WritingMode" },
+        "preserve_original": { "type": "boolean" },
+        "app_context": { "$ref": "#/$defs/ApplicationContext" }
+      }
+    },
+    "ModelDownloadProgressPayload": {
+      "type": "object",
+      "required": ["model_id", "downloaded_bytes", "total_bytes", "percent", "status"],
+      "additionalProperties": false,
+      "properties": {
+        "model_id": { "type": "string" },
+        "downloaded_bytes": { "type": "integer", "minimum": 0 },
+        "total_bytes": { "type": "integer", "minimum": 0 },
+        "percent": { "type": "number", "minimum": 0, "maximum": 100 },
+        "status": { "type": "string", "enum": ["queued", "downloading", "verifying", "completed", "cancelled", "failed"] }
+      }
+    }
+  }
+}

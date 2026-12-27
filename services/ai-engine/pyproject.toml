@@ -1,0 +1,56 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "jusyap-engine"
+version = "0.1.0"
+description = "JusYap local-first voice capture, transcription, and AI enhancement engine."
+readme = "../../README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.6,<3.0",
+]
+
+[project.optional-dependencies]
+audio = [
+    "sounddevice>=0.4.7",
+    "numpy>=1.26",
+]
+faster-whisper = [
+    "faster-whisper>=1.0.0",
+]
+cloud = [
+    "httpx>=0.27",
+]
+dev = [
+    "pytest>=8.0",
+    "jsonschema>=4.21",
+    "ruff>=0.6",
+    "mypy>=1.10",
+]
+
+[project.scripts]
+jusyap-engine = "jusyap_engine.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["jusyap_engine*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = false
+warn_unused_ignores = true
+ignore_missing_imports = true

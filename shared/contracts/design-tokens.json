@@ -1,0 +1,45 @@
+{
+  "name": "Soft Utility — Warm Beige Minimalism",
+  "version": "1.0.0",
+  "typography": {
+    "sans": "Plus Jakarta Sans",
+    "serif": "Instrument Serif",
+    "mono": "JetBrains Mono"
+  },
+  "themes": {
+    "light": {
+      "bg": "#F5F0E8",
+      "surface": "#FBF8F2",
+      "surfaceElevated": "#FFFDF9",
+      "secondary": "#E8DFD0",
+      "border": "#D6C7B5",
+      "borderSubtle": "#E5DAC9",
+      "accent": "#A89580",
+      "accentDark": "#82705E",
+      "accentSoft": "#EFE7DA",
+      "textPrimary": "#34302B",
+      "textSecondary": "#6A5F55",
+      "textMuted": "#8C8073",
+      "statusSuccess": "#4A6E53",
+      "statusWarning": "#9A6728",
+      "statusError": "#A2463A"
+    },
+    "dark": {
+      "bg": "#1B1815",
+      "surface": "#24201C",
+      "surfaceElevated": "#2D2823",
+      "secondary": "#342E28",
+      "border": "#463E36",
+      "borderSubtle": "#332D27",
+      "accent": "#B9A58F",
+      "accentDark": "#CFBFA9",
+      "accentSoft": "#362F28",
+      "textPrimary": "#F2ECE3",
+      "textSecondary": "#C4B7A8",
+      "textMuted": "#95887A",
+      "statusSuccess": "#82B08C",
+      "statusWarning": "#D9A462",
+      "statusError": "#DC7A6D"
+    }
+  }
+}

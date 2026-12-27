@@ -1,0 +1,149 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jusyap.dev/schemas/ipc-envelope.schema.json",
+  "title": "JusYap IPC Envelope",
+  "description": "Line-delimited JSON-RPC-style envelope for Rust-to-Python stdio IPC (protocol v1.0.0). stdout carries protocol messages exclusively; logs go to stderr.",
+  "type": "object",
+  "oneOf": [
+    { "$ref": "#/$defs/RequestEnvelope" },
+    { "$ref": "#/$defs/ResponseEnvelope" },
+    { "$ref": "#/$defs/EventEnvelope" }
+  ],
+  "$defs": {
+    "ProtocolVersion": {
+      "type": "string",
+      "const": "1.0.0"
+    },
+    "TimestampMs": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "ErrorCode": {
+      "type": "string",
+      "enum": [
+        "PROTOCOL_ERROR",
+        "VERSION_MISMATCH",
+        "INVALID_PARAMS",
+        "UNKNOWN_METHOD",
+        "NOT_INITIALIZED",
+        "BUSY",
+        "TIMEOUT",
+        "CANCELLED",
+        "AUDIO_DEVICE_ERROR",
+        "AUDIO_DEVICE_DISCONNECTED",
+        "RECORDING_LIMIT_REACHED",
+        "MODEL_NOT_INSTALLED",
+        "MODEL_LOAD_FAILED",
+        "MODEL_DOWNLOAD_FAILED",
+        "TRANSCRIPTION_FAILED",
+        "ENHANCEMENT_FAILED",
+        "PROVIDER_UNAVAILABLE",
+        "PROVIDER_AUTH_FAILED",
+        "NETWORK_ERROR",
+        "INSERTION_FAILED",
+        "INTERNAL_ERROR"
+      ]
+    },
+    "IpcError": {
+      "type": "object",
+      "required": ["code", "message", "recoverable"],
+      "additionalProperties": false,
+      "properties": {
+        "code": { "$ref": "#/$defs/ErrorCode" },
+        "message": { "type": "string", "minLength": 1 },
+        "recoverable": { "type": "boolean" },
+        "details": { "type": "object" }
+      }
+    },
+    "RequestMethod": {
+      "type": "string",
+      "enum": [
+        "engine.init",
+        "engine.health",
+        "engine.shutdown",
+        "recording.start",
+        "recording.stop",
+        "operation.cancel",
+        "transcription.transcribe",
+        "enhancement.enhance",
+        "model.list",
+        "model.load",
+        "model.unload",
+        "model.download",
+        "model.download.cancel",
+        "model.delete",
+        "provider.test"
+      ]
+    },
+    "EventName": {
+      "type": "string",
+      "enum": [
+        "engine.ready",
+        "recording.started",
+        "recording.stopped",
+        "recording.warning",
+        "audio.level",
+        "transcription.progress",
+        "transcription.completed",
+        "enhancement.started",
+        "enhancement.completed",
+        "insertion.request",
+        "model.download.progress",
+        "model.loaded",
+        "operation.cancelled",
+        "engine.error"
+      ]
+    },
+    "RequestEnvelope": {
+      "type": "object",
+      "required": ["protocol_version", "kind", "id", "method", "params", "timestamp_ms"],
+      "additionalProperties": false,
+      "properties": {
+        "protocol_version": { "$ref": "#/$defs/ProtocolVersion" },
+        "kind": { "const": "request" },
+        "id": { "type": "string", "minLength": 1 },
+        "method": { "$ref": "#/$defs/RequestMethod" },
+        "params": { "type": "object" },
+        "timeout_ms": { "type": "integer", "minimum": 100 },
+        "timestamp_ms": { "$ref": "#/$defs/TimestampMs" }
+      }
+    },
+    "ResponseEnvelope": {
+      "type": "object",
+      "required": ["protocol_version", "kind", "id", "ok", "timestamp_ms"],
+      "additionalProperties": false,
+      "properties": {
+        "protocol_version": { "$ref": "#/$defs/ProtocolVersion" },
+        "kind": { "const": "response" },
+        "id": { "type": "string", "minLength": 1 },
+        "ok": { "type": "boolean" },
+        "result": { "type": "object" },
+        "error": { "$ref": "#/$defs/IpcError" },
+        "timestamp_ms": { "$ref": "#/$defs/TimestampMs" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "ok": { "const": true } } },
+          "then": { "required": ["result"], "not": { "required": ["error"] } }
+        },
+        {
+          "if": { "properties": { "ok": { "const": false } } },
+          "then": { "required": ["error"], "not": { "required": ["result"] } }
+        }
+      ]
+    },
+    "EventEnvelope": {
+      "type": "object",
+      "required": ["protocol_version", "kind", "event", "payload", "timestamp_ms"],
+      "additionalProperties": false,
+      "properties": {
+        "protocol_version": { "$ref": "#/$defs/ProtocolVersion" },
+        "kind": { "const": "event" },
+        "event": { "$ref": "#/$defs/EventName" },
+        "operation_id": { "type": "string", "minLength": 1 },
+        "payload": { "type": "object" },
+        "timestamp_ms": { "$ref": "#/$defs/TimestampMs" }
+      }
+    }
+  }
+}

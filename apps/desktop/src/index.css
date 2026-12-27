@@ -1,0 +1,41 @@
+@import "tailwindcss";
+@import "./styles/tokens.css";
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--jy-bg);
+    color: var(--jy-text-primary);
+    font-family: var(--jy-font-sans);
+    font-size: 14px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+    transition: background-color var(--jy-transition-base), color var(--jy-transition-base);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--jy-focus-ring);
+    outline-offset: 2px;
+  }
+}
+
+.font-editorial {
+  font-family: var(--jy-font-serif);
+}
+
+.font-code {
+  font-family: var(--jy-font-mono);
+}
+
+.jy-card {
+  background-color: var(--jy-surface);
+  border: 1px solid var(--jy-border-subtle);
+  border-radius: var(--jy-radius-lg);
+  box-shadow: var(--jy-shadow-soft);
+}

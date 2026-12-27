@@ -1,0 +1,4 @@
+# Keep this directory tracked for Tauri sidecar binaries.
+# Place target-triple-suffixed binaries here when packaging:
+#   jusyap-engine-x86_64-pc-windows-msvc.exe
+#   jusyap-engine-aarch64-apple-darwin

@@ -1,0 +1,70 @@
+# Dependencies & build artifacts
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# Rust / Tauri
+target/
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/gen/
+apps/desktop/src-tauri/binaries/*
+!apps/desktop/src-tauri/binaries/.gitkeep
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+build/
+dist-python/
+*.spec.bak
+
+# Audio & models (never commit audio or model weights)
+*.wav
+*.mp3
+*.m4a
+*.flac
+*.ogg
+*.webm
+*.bin
+*.ggml
+*.gguf
+*.pt
+*.onnx
+models/
+!services/ai-engine/jusyap_engine/models/
+!services/ai-engine/jusyap_engine/models/**
+
+# Databases & local data
+*.db
+*.sqlite
+*.sqlite3
+*.log
+
+# Secrets & env
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo
