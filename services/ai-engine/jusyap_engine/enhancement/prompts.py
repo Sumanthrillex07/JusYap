@@ -6,6 +6,7 @@ Custom writing modes and user prompt editors are intentionally excluded in v1.
 from __future__ import annotations
 
 from jusyap_engine.enhancement import WritingMode
+from jusyap_engine.dictionary import DictionaryEntry, format_dictionary_context
 
 SAFETY_RULES = (
     "You are a precision dictation editor. Edit ONLY the spoken transcript inside "
@@ -42,8 +43,16 @@ MODE_INSTRUCTIONS: dict[WritingMode, str] = {
 }
 
 
-def build_system_prompt(mode: WritingMode, output_language: str | None = None) -> str:
+def build_system_prompt(
+    mode: WritingMode,
+    output_language: str | None = None,
+    dictionary_entries: list[DictionaryEntry] | None = None,
+) -> str:
     parts = [SAFETY_RULES, MODE_INSTRUCTIONS[mode]]
+    if dictionary_entries:
+        dict_ctx = format_dictionary_context(dictionary_entries)
+        if dict_ctx:
+            parts.append(dict_ctx)
     if output_language and output_language != "auto":
         parts.append(f"Ensure the final edited output is written in language code '{output_language}'.")
     return "\n\n".join(parts)

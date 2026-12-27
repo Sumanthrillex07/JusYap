@@ -7,7 +7,7 @@
 A free, open-source, voice-first AI desktop app for **Windows x64** and **macOS Apple Silicon (ARM64)**.  
 Press a shortcut, speak naturally in any language, and watch clean, ready-to-send text appear right at your cursor — **no accounts, no subscriptions, and zero permanent audio storage.**
 
-[**Website**](https://jusyap.vercel.app) · [**Download v0.1.8**](https://github.com/Sumanthrillex07/JusYap/releases/tag/v0.1.8) · [**All Releases**](https://github.com/Sumanthrillex07/JusYap/releases) · [**Documentation**](docs/ARCHITECTURE.md)
+[**Website**](https://jusyap.vercel.app) · [**Download v0.1.9**](https://github.com/Sumanthrillex07/JusYap/releases/tag/v0.1.9) · [**All Releases**](https://github.com/Sumanthrillex07/JusYap/releases) · [**Documentation**](docs/ARCHITECTURE.md)
 
 [![CI](https://github.com/Sumanthrillex07/JusYap/actions/workflows/ci.yml/badge.svg)](https://github.com/Sumanthrillex07/JusYap/actions/workflows/ci.yml)
 [![Release Build](https://github.com/Sumanthrillex07/JusYap/actions/workflows/release.yml/badge.svg)](https://github.com/Sumanthrillex07/JusYap/actions/workflows/release.yml)
@@ -18,14 +18,14 @@ Press a shortcut, speak naturally in any language, and watch clean, ready-to-sen
 
 ---
 
-## Download (`v0.1.8`)
+## Download (`v0.1.9`)
 
 Standalone installers — **no Python installation required.**
 
 | Platform | Download | Notes |
 |---|---|---|
-| **Windows x64 (NSIS)** | [**`JusYap_0.1.8_x64-setup.exe`**](https://github.com/Sumanthrillex07/JusYap/releases/download/v0.1.8/JusYap_0.1.8_x64-setup.exe) | **Recommended.** Unsigned `v0.1.x` build — if SmartScreen warns, click **More info → Run anyway**. |
-| **Windows x64 (MSI)** | [**`JusYap_0.1.8_x64_en-US.msi`**](https://github.com/Sumanthrillex07/JusYap/releases/download/v0.1.8/JusYap_0.1.8_x64_en-US.msi) | Alternative enterprise/MSI installer for Windows 10/11 x64. |
+| **Windows x64 (NSIS)** | [**`JusYap_0.1.9_x64-setup.exe`**](https://github.com/Sumanthrillex07/JusYap/releases/download/v0.1.9/JusYap_0.1.9_x64-setup.exe) | **Recommended.** Unsigned `v0.1.x` build — if SmartScreen warns, click **More info → Run anyway**. |
+| **Windows x64 (MSI)** | [**`JusYap_0.1.9_x64_en-US.msi`**](https://github.com/Sumanthrillex07/JusYap/releases/download/v0.1.9/JusYap_0.1.9_x64_en-US.msi) | Alternative enterprise/MSI installer for Windows 10/11 x64. |
 | **macOS Apple Silicon (ARM64)** | [**Release Build Artifacts**](https://github.com/Sumanthrillex07/JusYap/actions/workflows/release.yml) | Unsigned `v0.1.x` `.dmg` — right-click → **Open** on first launch, then grant **Microphone** & **Accessibility** permissions. |
 
 > **Linux** support is planned for a future release.
@@ -70,6 +70,7 @@ Standalone installers — **no Python installation required.**
 - **Context-aware app mapping** — detects your foreground app and browser window title (`WhatsApp` → Casual, `Gmail` → Professional, `VS Code` → Developer, `Slack` → Casual, `Notion` → Smart, `Notepad` → Standard); fully editable.
 - **Resilient cursor pasting** — per-operation saved target `HWND` restoration (`SW_RESTORE` + `BringWindowToTop` + `SetForegroundWindow`), UIPI elevation detection, modifier-release waiting with `Alt`/`Win` mask, scan-code `Ctrl+V` synthesis, `1.5s–2.2s` sequence-guarded clipboard restore, and honest `Copied · press Ctrl+V` / `Copied (Admin app) · Ctrl+V` fallback feedback.
 - **Recent Transcripts (Last 10) + System Tray** — last 10 final transcripts persisted locally in SQLite across restarts (saved *before* insertion so nothing is ever lost), accessible from the **Recent** tab (**Copy / Paste / Delete / Paste Latest / Clear All**), the tray **Recent Transcripts** submenu, and **`Ctrl+Alt+V`**.
+- **Personal Dictionary** — teach JusYap your names, products, acronyms, and technical terms (`lang graph → LangGraph`, `pg vector → pgvector`). Stored locally in SQLite with preset & custom categories, search, enable/disable toggles, and JSON import/export. Integrates across the pipeline: budgeted pre-STT vocabulary hints (`groq_whisper`, `openai_whisper`, `faster_whisper`), boundary-safe deterministic single-pass replacement (works even when AI enhancement is off, skipping case-only single-word edits in `Developer` mode), relevance-filtered AI enhancement context (capped at 15 entries), and a gentle post-enhancement safety check.
 
 ---
 
@@ -183,7 +184,7 @@ See [Development Guide](docs/DEVELOPMENT.md) and [Build & Release](docs/BUILD_AN
 - [x] **Phase 5:** Signature floating widget (`widget.html`), 10 states, real RMS waveform, multi-monitor, zero DWM ghost border
 - [x] **Phase 6:** Native `ApplicationContextProvider`, browser title matching, editable app-to-mode mappings, hardened Win32 cursor insertion
 - [x] **Phase 7:** 11-section Settings UI (incl. **Recent**), 10-screen Onboarding, SQLite recent-10 + optional History
-- [x] **Phase 8:** Public **`v0.1.8`** release — Windows x64 `.exe`/`.msi`, macOS ARM64 CI `.dmg`, live marketing site ([jusyap.vercel.app](https://jusyap.vercel.app)), UTF-8 multilingual stdio, **`Ctrl+Alt+V`** paste-last shortcut
+- [x] **Phase 8:** Public **`v0.1.9`** release — Windows x64 `.exe`/`.msi`, macOS ARM64 CI `.dmg`, live marketing site ([jusyap.vercel.app](https://jusyap.vercel.app)), UTF-8 multilingual stdio, **`Ctrl+Alt+V`** paste-last shortcut, and **Personal Dictionary**
 
 ---
 

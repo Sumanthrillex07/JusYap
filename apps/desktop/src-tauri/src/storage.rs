@@ -38,6 +38,81 @@ pub struct RecentTranscript {
     pub created_at_ms: i64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DictionaryEntry {
+    pub id: i64,
+    pub preferred_term: String,
+    pub spoken_variations: Vec<String>,
+    pub category: Option<String>,
+    pub notes: Option<String>,
+    pub enabled: bool,
+    pub created_at_ms: i64,
+    pub updated_at_ms: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DictionaryEntryInput {
+    pub preferred_term: String,
+    pub spoken_variations: Vec<String>,
+    pub category: Option<String>,
+    pub notes: Option<String>,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DictionaryImportResult {
+    pub imported: usize,
+    pub skipped: usize,
+    pub errors: Vec<String>,
+}
+
+fn normalize_variations(variations: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for raw in variations {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let key = trimmed.to_lowercase();
+        if seen.insert(key) {
+            out.push(trimmed.to_string());
+        }
+    }
+    out
+}
+
+fn clean_optional(val: Option<&str>) -> Option<String> {
+    val.map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
+fn validate_dictionary_input(
+    input: &DictionaryEntryInput,
+) -> Result<(String, Vec<String>, Option<String>, Option<String>), String> {
+    let preferred = input.preferred_term.trim().to_string();
+    if preferred.is_empty() {
+        return Err("Preferred term is required.".to_string());
+    }
+    if preferred.chars().count() > 120 {
+        return Err("Preferred term must be 120 characters or fewer.".to_string());
+    }
+    let variations = normalize_variations(&input.spoken_variations);
+    if variations.iter().any(|v| v.chars().count() > 160) {
+        return Err("Each spoken variation must be 160 characters or fewer.".to_string());
+    }
+    let category = clean_optional(input.category.as_deref());
+    if category.as_ref().is_some_and(|c| c.chars().count() > 60) {
+        return Err("Category must be 60 characters or fewer.".to_string());
+    }
+    let notes = clean_optional(input.notes.as_deref());
+    if notes.as_ref().is_some_and(|n| n.chars().count() > 400) {
+        return Err("Notes must be 400 characters or fewer.".to_string());
+    }
+    Ok((preferred, variations, category, notes))
+}
+
 pub struct HistoryStore {
     conn: Mutex<Connection>,
 }
@@ -76,7 +151,20 @@ impl HistoryStore {
                 app_name TEXT,
                 created_at_ms INTEGER NOT NULL
             );
-            CREATE INDEX IF NOT EXISTS idx_recent_created ON recent_transcripts(created_at_ms DESC, id DESC);",
+            CREATE INDEX IF NOT EXISTS idx_recent_created ON recent_transcripts(created_at_ms DESC, id DESC);
+
+            CREATE TABLE IF NOT EXISTS dictionary_entries (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                preferred_term TEXT NOT NULL,
+                spoken_variations_json TEXT NOT NULL DEFAULT '[]',
+                category TEXT,
+                notes TEXT,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                created_at_ms INTEGER NOT NULL,
+                updated_at_ms INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_dict_enabled ON dictionary_entries(enabled);
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_dict_term_nocase ON dictionary_entries(preferred_term COLLATE NOCASE);",
         )
         .map_err(|e| format!("sqlite schema init failed: {e}"))?;
         Ok(Self { conn: Mutex::new(conn) })
@@ -164,6 +252,193 @@ impl HistoryStore {
         conn.execute("DELETE FROM recent_transcripts", [])
             .map_err(|e| format!("sqlite recent clear failed: {e}"))?;
         Ok(())
+    }
+
+    pub fn add_dictionary_entry(
+        &self,
+        input: &DictionaryEntryInput,
+        now_ms: i64,
+    ) -> Result<DictionaryEntry, String> {
+        let (preferred, variations, category, notes) = validate_dictionary_input(input)?;
+        let variations_json = serde_json::to_string(&variations)
+            .map_err(|e| format!("variation serialization failed: {e}"))?;
+        let enabled_int = if input.enabled { 1i64 } else { 0i64 };
+
+        let conn = self.conn.lock().map_err(|_| "sqlite lock poisoned".to_string())?;
+        conn.execute(
+            "INSERT INTO dictionary_entries
+                (preferred_term, spoken_variations_json, category, notes, enabled, created_at_ms, updated_at_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![preferred, variations_json, category, notes, enabled_int, now_ms, now_ms],
+        )
+        .map_err(|e| {
+            let msg = e.to_string();
+            if msg.contains("UNIQUE constraint") {
+                format!("An entry for '{preferred}' already exists.")
+            } else {
+                format!("sqlite dictionary insert failed: {e}")
+            }
+        })?;
+        let id = conn.last_insert_rowid();
+        Ok(DictionaryEntry {
+            id,
+            preferred_term: preferred,
+            spoken_variations: variations,
+            category,
+            notes,
+            enabled: input.enabled,
+            created_at_ms: now_ms,
+            updated_at_ms: now_ms,
+        })
+    }
+
+    pub fn update_dictionary_entry(
+        &self,
+        id: i64,
+        input: &DictionaryEntryInput,
+        now_ms: i64,
+    ) -> Result<DictionaryEntry, String> {
+        let (preferred, variations, category, notes) = validate_dictionary_input(input)?;
+        let variations_json = serde_json::to_string(&variations)
+            .map_err(|e| format!("variation serialization failed: {e}"))?;
+        let enabled_int = if input.enabled { 1i64 } else { 0i64 };
+
+        let conn = self.conn.lock().map_err(|_| "sqlite lock poisoned".to_string())?;
+        let changed = conn
+            .execute(
+                "UPDATE dictionary_entries
+                 SET preferred_term = ?1,
+                     spoken_variations_json = ?2,
+                     category = ?3,
+                     notes = ?4,
+                     enabled = ?5,
+                     updated_at_ms = ?6
+                 WHERE id = ?7",
+                params![preferred, variations_json, category, notes, enabled_int, now_ms, id],
+            )
+            .map_err(|e| {
+                let msg = e.to_string();
+                if msg.contains("UNIQUE constraint") {
+                    format!("Another entry for '{preferred}' already exists.")
+                } else {
+                    format!("sqlite dictionary update failed: {e}")
+                }
+            })?;
+        if changed == 0 {
+            return Err(format!("Dictionary entry #{id} not found."));
+        }
+        let created_at_ms: i64 = conn
+            .query_row(
+                "SELECT created_at_ms FROM dictionary_entries WHERE id = ?1",
+                params![id],
+                |r| r.get(0),
+            )
+            .unwrap_or(now_ms);
+        Ok(DictionaryEntry {
+            id,
+            preferred_term: preferred,
+            spoken_variations: variations,
+            category,
+            notes,
+            enabled: input.enabled,
+            created_at_ms,
+            updated_at_ms: now_ms,
+        })
+    }
+
+    pub fn set_dictionary_entry_enabled(
+        &self,
+        id: i64,
+        enabled: bool,
+        now_ms: i64,
+    ) -> Result<bool, String> {
+        let conn = self.conn.lock().map_err(|_| "sqlite lock poisoned".to_string())?;
+        let changed = conn
+            .execute(
+                "UPDATE dictionary_entries SET enabled = ?1, updated_at_ms = ?2 WHERE id = ?3",
+                params![if enabled { 1i64 } else { 0i64 }, now_ms, id],
+            )
+            .map_err(|e| format!("sqlite dictionary toggle failed: {e}"))?;
+        Ok(changed > 0)
+    }
+
+    pub fn delete_dictionary_entry(&self, id: i64) -> Result<bool, String> {
+        let conn = self.conn.lock().map_err(|_| "sqlite lock poisoned".to_string())?;
+        let changed = conn
+            .execute("DELETE FROM dictionary_entries WHERE id = ?1", params![id])
+            .map_err(|e| format!("sqlite dictionary delete failed: {e}"))?;
+        Ok(changed > 0)
+    }
+
+    pub fn list_dictionary_entries(
+        &self,
+        search: Option<&str>,
+        category: Option<&str>,
+        enabled_only: bool,
+    ) -> Result<Vec<DictionaryEntry>, String> {
+        let conn = self.conn.lock().map_err(|_| "sqlite lock poisoned".to_string())?;
+        let search_pat = format!("%{}%", search.unwrap_or("").trim());
+        let cat_filter = category.unwrap_or("").trim();
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, preferred_term, spoken_variations_json, category, notes, enabled, created_at_ms, updated_at_ms
+                 FROM dictionary_entries
+                 WHERE (?1 = 0 OR enabled = 1)
+                   AND (preferred_term LIKE ?2 OR spoken_variations_json LIKE ?2 OR COALESCE(notes, '') LIKE ?2)
+                   AND (?3 = '' OR COALESCE(category, '') = ?3)
+                 ORDER BY updated_at_ms DESC, id DESC",
+            )
+            .map_err(|e| format!("sqlite dictionary prepare failed: {e}"))?;
+
+        let rows = stmt
+            .query_map(
+                params![if enabled_only { 1i64 } else { 0i64 }, search_pat, cat_filter],
+                |r| {
+                    let var_json: String = r.get(2)?;
+                    let variations: Vec<String> =
+                        serde_json::from_str(&var_json).unwrap_or_default();
+                    let enabled_int: i64 = r.get(5)?;
+                    Ok(DictionaryEntry {
+                        id: r.get(0)?,
+                        preferred_term: r.get(1)?,
+                        spoken_variations: variations,
+                        category: r.get(3)?,
+                        notes: r.get(4)?,
+                        enabled: enabled_int != 0,
+                        created_at_ms: r.get(6)?,
+                        updated_at_ms: r.get(7)?,
+                    })
+                },
+            )
+            .map_err(|e| format!("sqlite dictionary query failed: {e}"))?;
+
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(|e| format!("sqlite dictionary row error: {e}"))?);
+        }
+        Ok(out)
+    }
+
+    pub fn import_dictionary_entries(
+        &self,
+        entries: &[DictionaryEntryInput],
+        now_ms: i64,
+    ) -> DictionaryImportResult {
+        let mut imported = 0usize;
+        let mut skipped = 0usize;
+        let mut errors = Vec::new();
+        for (idx, entry) in entries.iter().enumerate() {
+            match self.add_dictionary_entry(entry, now_ms + idx as i64) {
+                Ok(_) => imported += 1,
+                Err(err) if err.contains("already exists") => skipped += 1,
+                Err(err) => errors.push(format!("Entry {}: {err}", idx + 1)),
+            }
+        }
+        DictionaryImportResult {
+            imported,
+            skipped,
+            errors,
+        }
     }
 
     pub fn record(
@@ -338,6 +613,138 @@ mod tests {
 
         reopened.clear_recent().unwrap();
         assert!(reopened.list_recent().unwrap().is_empty());
+        let _ = std::fs::remove_file(&unique);
+    }
+
+    #[test]
+    fn dictionary_crud_validation_dedupe_import_and_persistence() {
+        let unique = std::env::temp_dir().join(format!(
+            "jusyap-dict-test-{}.sqlite3",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&unique);
+
+        let entry_id = {
+            let store = HistoryStore::open_path(&unique).expect("open sqlite file");
+            // Invalid empty preferred term rejected.
+            assert!(store
+                .add_dictionary_entry(
+                    &DictionaryEntryInput {
+                        preferred_term: "   ".to_string(),
+                        spoken_variations: vec![],
+                        category: None,
+                        notes: None,
+                        enabled: true,
+                    },
+                    100
+                )
+                .is_err());
+
+            let added = store
+                .add_dictionary_entry(
+                    &DictionaryEntryInput {
+                        preferred_term: "LangGraph".to_string(),
+                        spoken_variations: vec![
+                            "lang graph".to_string(),
+                            "Lang Graph".to_string(), // duplicate normalized away
+                            "lang graphs".to_string(),
+                        ],
+                        category: Some("Technology".to_string()),
+                        notes: Some("Stateful agent framework".to_string()),
+                        enabled: true,
+                    },
+                    1000,
+                )
+                .expect("add entry");
+            assert_eq!(added.spoken_variations.len(), 2);
+
+            // Case-insensitive duplicate preferred_term rejected.
+            assert!(store
+                .add_dictionary_entry(
+                    &DictionaryEntryInput {
+                        preferred_term: "langgraph".to_string(),
+                        spoken_variations: vec![],
+                        category: None,
+                        notes: None,
+                        enabled: true,
+                    },
+                    1100
+                )
+                .is_err());
+
+            // Batch import adds valid new entry, skips duplicate, reports invalid.
+            let imp = store.import_dictionary_entries(
+                &[
+                    DictionaryEntryInput {
+                        preferred_term: "LangGraph".to_string(),
+                        spoken_variations: vec![],
+                        category: None,
+                        notes: None,
+                        enabled: true,
+                    },
+                    DictionaryEntryInput {
+                        preferred_term: "pgvector".to_string(),
+                        spoken_variations: vec!["pg vector".to_string()],
+                        category: Some("Programming".to_string()),
+                        notes: None,
+                        enabled: true,
+                    },
+                    DictionaryEntryInput {
+                        preferred_term: "".to_string(),
+                        spoken_variations: vec![],
+                        category: None,
+                        notes: None,
+                        enabled: true,
+                    },
+                ],
+                2000,
+            );
+            assert_eq!(imp.imported, 1);
+            assert_eq!(imp.skipped, 1);
+            assert_eq!(imp.errors.len(), 1);
+
+            // Search by spoken variation & filter by category.
+            let by_var = store
+                .list_dictionary_entries(Some("lang graphs"), None, false)
+                .unwrap();
+            assert_eq!(by_var.len(), 1);
+            assert_eq!(by_var[0].preferred_term, "LangGraph");
+
+            let prog = store
+                .list_dictionary_entries(None, Some("Programming"), true)
+                .unwrap();
+            assert_eq!(prog.len(), 1);
+            assert_eq!(prog[0].preferred_term, "pgvector");
+
+            // Disable hides from enabled_only query.
+            assert!(store.set_dictionary_entry_enabled(added.id, false, 3000).unwrap());
+            assert_eq!(store.list_dictionary_entries(None, None, true).unwrap().len(), 1);
+            assert_eq!(store.list_dictionary_entries(None, None, false).unwrap().len(), 2);
+
+            // Re-enable & update.
+            let updated = store
+                .update_dictionary_entry(
+                    added.id,
+                    &DictionaryEntryInput {
+                        preferred_term: "LangGraph".to_string(),
+                        spoken_variations: vec!["lang graph".to_string(), "lang-graph".to_string()],
+                        category: Some("AI Frameworks".to_string()),
+                        notes: Some("Updated note".to_string()),
+                        enabled: true,
+                    },
+                    4000,
+                )
+                .unwrap();
+            assert_eq!(updated.category.as_deref(), Some("AI Frameworks"));
+            assert_eq!(updated.created_at_ms, 1000);
+            added.id
+        };
+
+        // Persists across reopen & delete removes permanently.
+        let reopened = HistoryStore::open_path(&unique).expect("reopen sqlite file");
+        assert_eq!(reopened.list_dictionary_entries(None, None, true).unwrap().len(), 2);
+        assert!(reopened.delete_dictionary_entry(entry_id).unwrap());
+        assert_eq!(reopened.list_dictionary_entries(None, None, false).unwrap().len(), 1);
         let _ = std::fs::remove_file(&unique);
     }
 }

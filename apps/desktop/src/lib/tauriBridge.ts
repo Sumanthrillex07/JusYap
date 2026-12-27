@@ -43,6 +43,31 @@ export interface RecentTranscript {
   created_at_ms: number;
 }
 
+export interface DictionaryEntry {
+  id: number;
+  preferred_term: string;
+  spoken_variations: string[];
+  category: string | null;
+  notes: string | null;
+  enabled: boolean;
+  created_at_ms: number;
+  updated_at_ms: number;
+}
+
+export interface DictionaryEntryInput {
+  preferred_term: string;
+  spoken_variations: string[];
+  category: string | null;
+  notes: string | null;
+  enabled: boolean;
+}
+
+export interface DictionaryImportResult {
+  imported: number;
+  skipped: number;
+  errors: string[];
+}
+
 export interface WidgetPreferences {
   position: WidgetPosition;
   size: WidgetSize;
@@ -211,6 +236,23 @@ export const desktopApi = {
     invokeCommand<void>("copy_recent_transcript", { text }),
   pasteRecentTranscript: (text: string) =>
     invokeCommand<string>("paste_recent_transcript", { text }),
+  listDictionaryEntries: (search?: string, category?: string) =>
+    invokeCommand<DictionaryEntry[]>("list_dictionary_entries", {
+      search: search ?? null,
+      category: category ?? null,
+    }),
+  addDictionaryEntry: (entry: DictionaryEntryInput) =>
+    invokeCommand<DictionaryEntry>("add_dictionary_entry", { entry }),
+  updateDictionaryEntry: (id: number, entry: DictionaryEntryInput) =>
+    invokeCommand<DictionaryEntry>("update_dictionary_entry", { id, entry }),
+  setDictionaryEntryEnabled: (id: number, enabled: boolean) =>
+    invokeCommand<boolean>("set_dictionary_entry_enabled", { id, enabled }),
+  deleteDictionaryEntry: (id: number) =>
+    invokeCommand<boolean>("delete_dictionary_entry", { id }),
+  importDictionaryEntries: (entries: DictionaryEntryInput[]) =>
+    invokeCommand<DictionaryImportResult>("import_dictionary_entries", { entries }),
+  exportDictionaryEntries: () =>
+    invokeCommand<string>("export_dictionary_entries"),
   setInsertionBehavior: (behavior: InsertionBehavior) =>
     invokeCommand<InsertionBehavior>("set_insertion_behavior", { behavior }),
   setDefaultWritingMode: (mode: WritingMode) =>

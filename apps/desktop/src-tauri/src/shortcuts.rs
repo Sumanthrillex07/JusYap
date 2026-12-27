@@ -128,6 +128,20 @@ pub fn start_recording_op(app: &AppHandle) -> Result<String, String> {
             params.insert("enhancement_fallback_api_key".to_string(), Value::String(fb_key));
         }
     }
+    let enabled_dict = state
+        .history_store
+        .lock()
+        .ok()
+        .and_then(|g| {
+            g.as_ref()
+                .and_then(|store| store.list_dictionary_entries(None, None, true).ok())
+        })
+        .unwrap_or_default();
+    if !enabled_dict.is_empty() {
+        if let Ok(val) = serde_json::to_value(enabled_dict) {
+            params.insert("dictionary_entries".to_string(), val);
+        }
+    }
     if let Some(app_ctx) = ctx {
         if let Ok(val) = serde_json::to_value(app_ctx) {
             params.insert("app_context".to_string(), val);

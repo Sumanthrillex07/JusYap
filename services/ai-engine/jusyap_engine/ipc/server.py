@@ -47,6 +47,11 @@ from jusyap_engine.ipc.protocol import (
     error_response,
     ok_response,
 )
+from jusyap_engine.dictionary import (
+    apply_dictionary,
+    compose_stt_prompt,
+    parse_dictionary_entries,
+)
 from jusyap_engine.enhancement import EnhancementRequest, WritingMode
 from jusyap_engine.enhancement.providers import (
     enhance_with_explicit_fallback,
@@ -585,6 +590,7 @@ class EngineServer:
         fallback_url = req.params.get("fallback_base_url")
         output_lang = req.params.get("output_language")
         app_name = req.params.get("app_name")
+        dict_entries = parse_dictionary_entries(req.params.get("dictionary_entries"))
 
         self.emit_event(
             EventName.ENHANCEMENT_STARTED,
@@ -615,6 +621,7 @@ class EngineServer:
                 fallback_model=fallback_model if isinstance(fallback_model, str) and fallback_model else None,
                 fallback_api_key=fallback_key if isinstance(fallback_key, str) else None,
                 fallback_base_url=fallback_url if isinstance(fallback_url, str) and fallback_url else None,
+                dictionary_entries=dict_entries,
             )
         except Exception as exc:
             # Always preserve original transcript in error details so text is never lost.
@@ -670,6 +677,7 @@ class EngineServer:
         enh_api_key = req.params.get("enhancement_api_key")
         enh_fb_provider = req.params.get("enhancement_fallback_provider")
         enh_fb_api_key = req.params.get("enhancement_fallback_api_key")
+        dict_entries = parse_dictionary_entries(req.params.get("dictionary_entries"))
         app_context = req.params.get("app_context")
         app_name = app_context.get("app_name") if isinstance(app_context, dict) else None
 
@@ -702,6 +710,7 @@ class EngineServer:
                 "enhancement_api_key": enh_api_key if isinstance(enh_api_key, str) else None,
                 "enhancement_fallback_provider": enh_fb_provider if isinstance(enh_fb_provider, str) and enh_fb_provider else None,
                 "enhancement_fallback_api_key": enh_fb_api_key if isinstance(enh_fb_api_key, str) else None,
+                "dictionary_entries": dict_entries,
                 "app_name": app_name if isinstance(app_name, str) else None,
             }
 
@@ -832,10 +841,12 @@ class EngineServer:
             )
 
             writing_mode_hint = str(meta.get("writing_mode", "smart"))
-            whisper_prompt = (
-                "Technical dictation preserving code identifiers, CLI commands, flags, file paths, and API names."
-                if writing_mode_hint == "developer"
-                else None
+            raw_dict = meta.get("dictionary_entries")
+            dict_entries = raw_dict if isinstance(raw_dict, list) else []
+            # Stage 1 (Pre-STT): concise budgeted vocabulary hint for Whisper-compatible providers.
+            whisper_prompt = compose_stt_prompt(
+                writing_mode=writing_mode_hint,
+                entries=dict_entries,
             )
 
             self.emit_event(
@@ -914,6 +925,7 @@ class EngineServer:
 
                 result = self._stt.transcribe(
                     req,
+                    prompt=whisper_prompt,
                     is_cancelled=lambda: self._is_cancelled(op_id),
                     on_progress=_progress,
                 )
@@ -926,6 +938,14 @@ class EngineServer:
                 result.transcript,
                 audio_peak=raw_levels.peak,
             )
+            # Stage 2 (Post-STT): deterministic boundary-safe dictionary replacement.
+            # Runs even when AI enhancement is disabled or fails.
+            if dict_entries and cleaned_transcript:
+                cleaned_transcript = apply_dictionary(
+                    cleaned_transcript,
+                    dict_entries,
+                    writing_mode=writing_mode_hint,
+                )
 
             logger.info(
                 "STT completed for '%s': provider=%s model=%s chars=%d ms=%d peak=%.4f",
@@ -993,8 +1013,19 @@ class EngineServer:
                         primary_api_key=enh_key_str,
                         fallback_provider=enh_fb_provider_str,
                         fallback_api_key=enh_fb_key_str,
+                        dictionary_entries=dict_entries,
                     )
-                    final_text = enh_res.enhanced_text
+                    # Stage 4 (Post-enhancement safety check): prevent LLM from reverting
+                    # preferred terminology while preserving Developer-mode casing safety.
+                    final_text = (
+                        apply_dictionary(
+                            enh_res.enhanced_text,
+                            dict_entries,
+                            writing_mode=wm.value,
+                        )
+                        if dict_entries
+                        else enh_res.enhanced_text
+                    )
                     logger.info(
                         "Enhancement completed for '%s': provider=%s model=%s chars=%d",
                         op_id,

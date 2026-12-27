@@ -19,6 +19,7 @@ from typing import Any
 
 import httpx
 
+from jusyap_engine.dictionary import DictionaryEntry, select_relevant_entries
 from jusyap_engine.enhancement import EnhancementRequest, EnhancementResult, WritingMode
 from jusyap_engine.enhancement.prompts import build_system_prompt, build_user_prompt
 
@@ -234,6 +235,7 @@ def enhance_with_provider(
     model_id: str | None = None,
     api_key: str | None = None,
     base_url: str | None = None,
+    dictionary_entries: list[DictionaryEntry] | None = None,
     client: httpx.Client | None = None,
 ) -> EnhancementResult:
     spec = get_provider_spec(provider_id)
@@ -244,7 +246,16 @@ def enhance_with_provider(
     if spec.requires_api_key and not key:
         raise PermissionError(f"API key is required for enhancement provider '{provider_id}'.")
 
-    system_prompt = build_system_prompt(request.writing_mode, request.output_language)
+    relevant_dict = (
+        select_relevant_entries(request.transcript, dictionary_entries)
+        if dictionary_entries
+        else None
+    )
+    system_prompt = build_system_prompt(
+        request.writing_mode,
+        request.output_language,
+        dictionary_entries=relevant_dict,
+    )
     user_prompt = build_user_prompt(request.transcript, request.app_name)
 
     http = client or _get_shared_client(request.timeout_seconds)
@@ -373,6 +384,7 @@ def enhance_with_explicit_fallback(
     fallback_model: str | None = None,
     fallback_api_key: str | None = None,
     fallback_base_url: str | None = None,
+    dictionary_entries: list[DictionaryEntry] | None = None,
     client: httpx.Client | None = None,
 ) -> EnhancementResult:
     """Run primary enhancement, invoking fallback ONLY when explicitly configured."""
@@ -383,6 +395,7 @@ def enhance_with_explicit_fallback(
             model_id=primary_model,
             api_key=primary_api_key,
             base_url=primary_base_url,
+            dictionary_entries=dictionary_entries,
             client=client,
         )
     except Exception as primary_exc:
@@ -394,6 +407,7 @@ def enhance_with_explicit_fallback(
             model_id=fallback_model,
             api_key=fallback_api_key,
             base_url=fallback_base_url,
+            dictionary_entries=dictionary_entries,
             client=client,
         )
         return EnhancementResult(

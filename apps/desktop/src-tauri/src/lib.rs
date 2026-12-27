@@ -534,6 +534,99 @@ async fn paste_recent_transcript(text: String) -> Result<String, String> {
     .map_err(|e| e.to_string())?
 }
 
+fn current_epoch_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as i64
+}
+
+#[tauri::command]
+fn list_dictionary_entries(
+    state: State<'_, AppState>,
+    search: Option<String>,
+    category: Option<String>,
+) -> Result<Vec<storage::DictionaryEntry>, String> {
+    let guard = state.history_store.lock().map_err(|_| "dictionary lock poisoned".to_string())?;
+    let Some(store) = guard.as_ref() else {
+        return Ok(Vec::new());
+    };
+    store.list_dictionary_entries(search.as_deref(), category.as_deref(), false)
+}
+
+#[tauri::command]
+fn add_dictionary_entry(
+    state: State<'_, AppState>,
+    entry: storage::DictionaryEntryInput,
+) -> Result<storage::DictionaryEntry, String> {
+    let guard = state.history_store.lock().map_err(|_| "dictionary lock poisoned".to_string())?;
+    let store = guard.as_ref().ok_or_else(|| "Local database is not available.".to_string())?;
+    store.add_dictionary_entry(&entry, current_epoch_ms())
+}
+
+#[tauri::command]
+fn update_dictionary_entry(
+    state: State<'_, AppState>,
+    id: i64,
+    entry: storage::DictionaryEntryInput,
+) -> Result<storage::DictionaryEntry, String> {
+    let guard = state.history_store.lock().map_err(|_| "dictionary lock poisoned".to_string())?;
+    let store = guard.as_ref().ok_or_else(|| "Local database is not available.".to_string())?;
+    store.update_dictionary_entry(id, &entry, current_epoch_ms())
+}
+
+#[tauri::command]
+fn set_dictionary_entry_enabled(
+    state: State<'_, AppState>,
+    id: i64,
+    enabled: bool,
+) -> Result<bool, String> {
+    let guard = state.history_store.lock().map_err(|_| "dictionary lock poisoned".to_string())?;
+    let Some(store) = guard.as_ref() else {
+        return Ok(false);
+    };
+    store.set_dictionary_entry_enabled(id, enabled, current_epoch_ms())
+}
+
+#[tauri::command]
+fn delete_dictionary_entry(state: State<'_, AppState>, id: i64) -> Result<bool, String> {
+    let guard = state.history_store.lock().map_err(|_| "dictionary lock poisoned".to_string())?;
+    let Some(store) = guard.as_ref() else {
+        return Ok(false);
+    };
+    store.delete_dictionary_entry(id)
+}
+
+#[tauri::command]
+fn import_dictionary_entries(
+    state: State<'_, AppState>,
+    entries: Vec<storage::DictionaryEntryInput>,
+) -> Result<storage::DictionaryImportResult, String> {
+    let guard = state.history_store.lock().map_err(|_| "dictionary lock poisoned".to_string())?;
+    let store = guard.as_ref().ok_or_else(|| "Local database is not available.".to_string())?;
+    Ok(store.import_dictionary_entries(&entries, current_epoch_ms()))
+}
+
+#[tauri::command]
+fn export_dictionary_entries(state: State<'_, AppState>) -> Result<String, String> {
+    let guard = state.history_store.lock().map_err(|_| "dictionary lock poisoned".to_string())?;
+    let entries = match guard.as_ref() {
+        Some(store) => store.list_dictionary_entries(None, None, false)?,
+        None => Vec::new(),
+    };
+    let export_items: Vec<storage::DictionaryEntryInput> = entries
+        .into_iter()
+        .map(|e| storage::DictionaryEntryInput {
+            preferred_term: e.preferred_term,
+            spoken_variations: e.spoken_variations,
+            category: e.category,
+            notes: e.notes,
+            enabled: e.enabled,
+        })
+        .collect();
+    serde_json::to_string_pretty(&export_items).map_err(|e| format!("export failed: {e}"))
+}
+
 #[tauri::command]
 fn set_enhancement_preferences(
     state: State<'_, AppState>,
@@ -831,7 +924,14 @@ pub fn run() {
             delete_recent_transcript,
             clear_recent_transcripts,
             copy_recent_transcript,
-            paste_recent_transcript
+            paste_recent_transcript,
+            list_dictionary_entries,
+            add_dictionary_entry,
+            update_dictionary_entry,
+            set_dictionary_entry_enabled,
+            delete_dictionary_entry,
+            import_dictionary_entries,
+            export_dictionary_entries
         ])
         .build(tauri::generate_context!())
         .expect("error while building JusYap desktop application");

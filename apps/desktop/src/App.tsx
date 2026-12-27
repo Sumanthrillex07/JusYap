@@ -10,6 +10,7 @@ import {
 } from "@shared/contracts/ipc";
 import { useTheme } from "./hooks/useTheme";
 import { Onboarding } from "./components/Onboarding";
+import { PersonalDictionary } from "./components/PersonalDictionary";
 import {
   desktopApi,
   isTauriRuntime,
@@ -35,6 +36,7 @@ type SectionId =
   | "transcription"
   | "ai-models"
   | "writing"
+  | "dictionary"
   | "applications"
   | "appearance"
   | "privacy"
@@ -52,6 +54,7 @@ const NAV_ITEMS: ReadonlyArray<{
   { id: "transcription", label: "Transcription" },
   { id: "ai-models", label: "AI Models" },
   { id: "writing", label: "Writing" },
+  { id: "dictionary", label: "Dictionary" },
   { id: "applications", label: "Applications" },
   { id: "appearance", label: "Appearance" },
   { id: "privacy", label: "Privacy" },
@@ -1616,6 +1619,8 @@ export function App() {
             </div>
           )}
 
+          {section === "dictionary" && <PersonalDictionary />}
+
           {section === "applications" && (
             <div className="space-y-5">
               <section className="jy-card p-5 space-y-4">
@@ -1923,7 +1928,9 @@ export function App() {
                   <p className="text-xs text-[var(--jy-text-secondary)]">
                     Full history is disabled by default. Stored locally in SQLite only — audio and
                     API keys are never saved. Your last 10 transcripts are available separately in
-                    the <strong>Recent</strong> tab.
+                    the <strong>Recent</strong> tab. Relevant enabled{" "}
+                    <strong>Personal Dictionary</strong> entries may be sent when using cloud
+                    transcription or AI enhancement.
                   </p>
                 </div>
 

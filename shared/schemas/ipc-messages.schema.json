@@ -23,6 +23,22 @@
         "is_browser": { "type": "boolean" }
       }
     },
+    "DictionaryEntry": {
+      "type": "object",
+      "required": ["preferred_term"],
+      "additionalProperties": true,
+      "properties": {
+        "id": { "type": "integer" },
+        "preferred_term": { "type": "string", "minLength": 1 },
+        "spoken_variations": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "category": { "type": ["string", "null"] },
+        "notes": { "type": ["string", "null"] },
+        "enabled": { "type": "boolean" }
+      }
+    },
     "EngineInitParams": {
       "type": "object",
       "required": ["client_version", "platform", "arch"],
@@ -66,7 +82,18 @@
         "enable_live_transcription": { "type": "boolean" },
         "spoken_language": { "type": "string" },
         "output_language": { "type": "string" },
-        "app_context": { "$ref": "#/$defs/ApplicationContext" }
+        "app_context": { "$ref": "#/$defs/ApplicationContext" },
+        "transcription_provider": { "type": "string" },
+        "transcription_api_key": { "type": "string" },
+        "enhancement_enabled": { "type": "boolean" },
+        "enhancement_provider": { "type": "string" },
+        "enhancement_api_key": { "type": "string" },
+        "enhancement_fallback_provider": { "type": "string" },
+        "enhancement_fallback_api_key": { "type": "string" },
+        "dictionary_entries": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/DictionaryEntry" }
+        }
       }
     },
     "RecordingStopParams": {

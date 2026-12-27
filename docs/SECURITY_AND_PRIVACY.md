@@ -15,9 +15,11 @@
   - macOS Keychain
 - Keys are never written to SQLite, JSON configs, logs, or persisted React state.
 
-## History & Analytics
-- Transcription history in local SQLite is **disabled by default**.
+## History, Recent Transcripts, Dictionary & Analytics
+- Full transcription history in local SQLite is **disabled by default**.
 - Basic history stores final text + timestamp; Advanced stores original transcript, enhanced text, writing mode, app context, and provider metadata. Audio is never stored.
+- **Recent Transcripts** keeps the newest 10 final transcripts locally in SQLite so nothing is lost when there is nowhere to insert.
+- **Personal Dictionary** entries are stored strictly in local SQLite (no cloud sync, no telemetry). Disabled or deleted entries are never sent or applied. When using a cloud transcription or AI enhancement provider, only **relevant** enabled entries (and a ~250-char STT vocabulary hint) may be included in the request.
 - Analytics are disabled by default (opt-in only) and never collect audio or transcripts.
 - Diagnostic logs are local-only with zero API keys, audio, or transcripts.
 

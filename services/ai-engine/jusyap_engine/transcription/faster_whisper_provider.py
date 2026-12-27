@@ -105,6 +105,7 @@ class FasterWhisperProvider:
         self,
         request: TranscriptionRequest,
         *,
+        prompt: str | None = None,
         is_cancelled: Callable[[], bool] | None = None,
         on_progress: Callable[[int, int, float], None] | None = None,
     ) -> TranscriptionResult:
@@ -148,12 +149,14 @@ class FasterWhisperProvider:
                 model = self._model
                 if model is None:
                     raise RuntimeError("Transcription model was unloaded during inference.")
-                segments, info = model.transcribe(
-                    audio_f32,
-                    language=language,
-                    task=task,
-                    vad_filter=True,
-                )
+                transcribe_kwargs: dict[str, object] = {
+                    "language": language,
+                    "task": task,
+                    "vad_filter": True,
+                }
+                if prompt and prompt.strip():
+                    transcribe_kwargs["initial_prompt"] = prompt.strip()
+                segments, info = model.transcribe(audio_f32, **transcribe_kwargs)
                 if detected_lang is None:
                     detected_lang = getattr(info, "language", None)
                 chunk_parts: list[str] = []
