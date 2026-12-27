@@ -8,6 +8,7 @@ export interface FloatingWidgetProps {
   levels: readonly number[];
   progressPercent?: number;
   liveTranscript?: string;
+  successMessage?: string;
   errorMessage?: string;
   preservedText?: string;
   transparency?: number;
@@ -33,6 +34,7 @@ export function FloatingWidget({
   levels,
   progressPercent = 0,
   liveTranscript,
+  successMessage,
   errorMessage,
   preservedText,
   transparency = 0.96,
@@ -61,7 +63,7 @@ export function FloatingWidget({
       case "inserting":
         return "Inserting…";
       case "success":
-        return "Inserted";
+        return successMessage || "Inserted";
       case "error":
         return errorMessage || "Something went wrong";
       case "cancelled":

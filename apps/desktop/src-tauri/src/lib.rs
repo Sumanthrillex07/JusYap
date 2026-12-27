@@ -18,7 +18,7 @@ pub mod tray;
 pub mod widget;
 
 use insertion::clipboard::ClipboardTextInserter;
-use insertion::{InsertionBehavior, TextInserter};
+use insertion::InsertionBehavior;
 use ipc::supervisor::resolve_sidecar_launch;
 use state::{is_valid_writing_mode, AppState, SettingsSnapshot, ShortcutConfig};
 use std::collections::BTreeMap;
@@ -559,15 +559,20 @@ pub fn run() {
                                 return;
                             }
 
+                            let target_hwnd = ins_handle
+                                .try_state::<AppState>()
+                                .and_then(|s| s.target_window_handle.lock().ok().and_then(|mut h| h.take()));
+
                             let inserter = ClipboardTextInserter::new();
-                            match inserter.insert(&text_owned, behavior) {
-                                Ok(strategy) => {
+                            match inserter.insert_into(&text_owned, behavior, target_hwnd) {
+                                Ok(outcome) => {
                                     let _ = ins_handle.emit(
                                         "insertion://result",
                                         serde_json::json!({
                                             "ok": true,
                                             "operation_id": op_id,
-                                            "strategy": strategy,
+                                            "strategy": outcome.strategy,
+                                            "message": outcome.message,
                                             "text": text_owned
                                         }),
                                     );

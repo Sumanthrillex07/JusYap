@@ -15,6 +15,7 @@ function WidgetApp() {
   const [elapsedMs, setElapsedMs] = useState(0);
   const [levels, setLevels] = useState<number[]>(EMPTY_LEVELS);
   const [progress, setProgress] = useState(0);
+  const [successMessage, setSuccessMessage] = useState<string | undefined>(undefined);
   const [errorMessage, setErrorMessage] = useState<string | undefined>(undefined);
   const [preservedText, setPreservedText] = useState<string | undefined>(undefined);
   const [operationId, setOperationId] = useState<string | null>(null);
@@ -93,6 +94,7 @@ function WidgetApp() {
           setLevels(EMPTY_LEVELS);
           setElapsedMs(0);
           setProgress(0);
+          setSuccessMessage(undefined);
           setErrorMessage(undefined);
           setPreservedText(undefined);
           setState("recording");
@@ -141,14 +143,19 @@ function WidgetApp() {
       },
     ));
 
-    register(listen<{ ok: boolean; error?: string; text?: string }>(
+    register(listen<{ ok: boolean; strategy?: string; message?: string; error?: string; text?: string }>(
       "insertion://result",
       ({ payload }) => {
         clearTimers();
         if (payload.ok) {
+          const isClipboardFallback = payload.strategy === "clipboard_only";
+          setSuccessMessage(
+            payload.message ?? (isClipboardFallback ? "Copied · press Ctrl+V" : undefined),
+          );
           setState("success");
-          scheduleHide(1500);
+          scheduleHide(isClipboardFallback ? 2600 : 1500);
         } else {
+          setSuccessMessage(undefined);
           setErrorMessage(payload.error ?? "Insertion failed");
           setPreservedText(payload.text);
           setState("error");
@@ -185,6 +192,7 @@ function WidgetApp() {
       elapsedMs={elapsedMs}
       levels={levels}
       progressPercent={progress}
+      successMessage={successMessage}
       errorMessage={errorMessage}
       preservedText={preservedText}
       transparency={prefs.transparency}

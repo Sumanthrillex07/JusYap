@@ -35,6 +35,25 @@ pub fn start_recording_op(app: &AppHandle) -> Result<String, String> {
         .map(|m| m.clone())
         .unwrap_or_default();
     let ctx = NativeContextProvider::new().current_context().ok();
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GetForegroundWindow, GetWindowThreadProcessId,
+        };
+        let fg = unsafe { GetForegroundWindow() };
+        let mut new_target = None;
+        if !fg.is_null() {
+            let mut pid: u32 = 0;
+            unsafe { GetWindowThreadProcessId(fg, &mut pid) };
+            // Save only external app windows so we never treat JusYap itself as the paste target.
+            if pid != 0 && pid != std::process::id() {
+                new_target = Some(fg as isize);
+            }
+        }
+        if let Ok(mut target) = state.target_window_handle.lock() {
+            *target = new_target;
+        }
+    }
     let mode = resolve_writing_mode(ctx.as_ref(), &mappings, &default_mode);
     let rec_mode = state
         .shortcut

@@ -1,16 +1,29 @@
-//! Clipboard-based text insertion implementation (Phase 2 vertical slice).
+//! Clipboard-based text insertion implementation.
 //!
 //! Strategy:
 //! - `ClipboardOnly`: copies final text directly to the system clipboard.
-//! - `AutoInsert` / `PreviewBeforeInsert`: preserves previous clipboard text when
-//!   feasible, writes the final text, synthesizes OS paste (`Ctrl+V` / `Cmd+V`),
-//!   and restores the previous clipboard after a brief delay.
-//! - On paste failure, leaves the final text in the clipboard so it is never lost.
+//! - `AutoInsert` / `PreviewBeforeInsert`:
+//!   1. Ensures an external target window has focus on Windows (restoring the saved
+//!      foreground `HWND` if JusYap/widget accidentally stole focus).
+//!   2. Detects elevated (UIPI-protected) target windows on Windows and falls back
+//!      cleanly to clipboard-only instead of claiming success after a blocked paste.
+//!   3. Writes the final text with retry backoff (handles temporary clipboard contention).
+//!   4. Waits for held shortcut modifiers (`Shift`/`Alt`/`Win`/`Ctrl`) to release and
+//!      synthesizes `Ctrl+V` with hardware scan codes and small inter-key delays.
+//!   5. Restores the previous clipboard text after a generous delay **only if** the
+//!      clipboard sequence number is unchanged and paste actually targeted an external app.
+//! - Whenever paste is skipped or fails, leaves the final text in the clipboard.
 
 use super::{InsertionBehavior, InsertionError, InsertionStrategy, TextInserter};
 use arboard::Clipboard;
 use std::thread;
 use std::time::Duration;
+
+#[derive(Debug, Clone)]
+pub struct InsertionOutcome {
+    pub strategy: InsertionStrategy,
+    pub message: Option<String>,
+}
 
 pub struct ClipboardTextInserter;
 
@@ -19,49 +32,263 @@ impl ClipboardTextInserter {
         Self
     }
 
+    fn write_clipboard_with_retry(clipboard: &mut Clipboard, text: &str) -> Result<(), InsertionError> {
+        let mut last_err = String::new();
+        for attempt in 0..5 {
+            match clipboard.set_text(text.to_string()) {
+                Ok(()) => return Ok(()),
+                Err(err) => {
+                    last_err = err.to_string();
+                    if attempt < 4 {
+                        thread::sleep(Duration::from_millis(30));
+                    }
+                }
+            }
+        }
+        Err(InsertionError::Failed(format!("clipboard write: {last_err}")))
+    }
+
+    #[cfg(target_os = "windows")]
+    fn clipboard_sequence_number() -> u32 {
+        use windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber;
+        unsafe { GetClipboardSequenceNumber() }
+    }
+
+    #[cfg(target_os = "windows")]
+    fn window_pid(hwnd: windows_sys::Win32::Foundation::HWND) -> u32 {
+        use windows_sys::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+        let mut pid: u32 = 0;
+        if !hwnd.is_null() {
+            unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
+        }
+        pid
+    }
+
+    #[cfg(target_os = "windows")]
+    fn is_process_elevated(pid: u32) -> Option<bool> {
+        use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+        use windows_sys::Win32::Security::{
+            GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY,
+        };
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+
+        let proc_handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if proc_handle.is_null() {
+            return None;
+        }
+        let mut token: HANDLE = std::ptr::null_mut();
+        let opened = unsafe { OpenProcessToken(proc_handle, TOKEN_QUERY, &mut token) };
+        unsafe { CloseHandle(proc_handle) };
+        if opened == 0 || token.is_null() {
+            return None;
+        }
+        let mut elevation = TOKEN_ELEVATION { TokenIsElevated: 0 };
+        let mut ret_len: u32 = 0;
+        let ok = unsafe {
+            GetTokenInformation(
+                token,
+                TokenElevation,
+                (&mut elevation as *mut TOKEN_ELEVATION).cast(),
+                std::mem::size_of::<TOKEN_ELEVATION>() as u32,
+                &mut ret_len,
+            )
+        };
+        unsafe { CloseHandle(token) };
+        if ok != 0 {
+            Some(elevation.TokenIsElevated != 0)
+        } else {
+            None
+        }
+    }
+
+    /// Returns true if the target process is elevated above the current process (UIPI will
+    /// silently drop `SendInput` keystrokes in that case).
+    #[cfg(target_os = "windows")]
+    fn is_target_blocked_by_uipi(hwnd: windows_sys::Win32::Foundation::HWND) -> bool {
+        let target_pid = Self::window_pid(hwnd);
+        if target_pid == 0 {
+            return false;
+        }
+        let self_elevated = Self::is_process_elevated(std::process::id()).unwrap_or(false);
+        if self_elevated {
+            return false;
+        }
+        matches!(Self::is_process_elevated(target_pid), Some(true))
+    }
+
+    #[cfg(target_os = "windows")]
+    fn focus_window(target: windows_sys::Win32::Foundation::HWND) -> bool {
+        use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GetForegroundWindow, GetWindowThreadProcessId, IsWindow, SetForegroundWindow,
+        };
+
+        if target.is_null() || unsafe { IsWindow(target) } == 0 {
+            return false;
+        }
+        let fg = unsafe { GetForegroundWindow() };
+        if fg == target {
+            return true;
+        }
+
+        let fg_thread = if !fg.is_null() {
+            unsafe { GetWindowThreadProcessId(fg, std::ptr::null_mut()) }
+        } else {
+            0
+        };
+        let target_thread = unsafe { GetWindowThreadProcessId(target, std::ptr::null_mut()) };
+        let my_thread = unsafe { GetCurrentThreadId() };
+
+        let attached_fg =
+            fg_thread != 0 && fg_thread != my_thread && unsafe { AttachThreadInput(my_thread, fg_thread, 1) } != 0;
+        let attached_target = target_thread != 0
+            && target_thread != my_thread
+            && target_thread != fg_thread
+            && unsafe { AttachThreadInput(my_thread, target_thread, 1) } != 0;
+
+        let _ = unsafe { SetForegroundWindow(target) };
+
+        if attached_target {
+            unsafe { AttachThreadInput(my_thread, target_thread, 0) };
+        }
+        if attached_fg {
+            unsafe { AttachThreadInput(my_thread, fg_thread, 0) };
+        }
+
+        thread::sleep(Duration::from_millis(60));
+        unsafe { GetForegroundWindow() == target }
+    }
+
+    /// Ensure an external window holds focus before pasting on Windows.
+    /// Returns `Ok(hwnd)` if ready for `SendInput`, or `Err(notice)` if we should keep the
+    /// transcript on the clipboard without faking `"Inserted"`.
+    #[cfg(target_os = "windows")]
+    fn prepare_windows_target(
+        saved_target_hwnd: Option<isize>,
+    ) -> Result<windows_sys::Win32::Foundation::HWND, String> {
+        use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+
+        let self_pid = std::process::id();
+        let mut fg = unsafe { GetForegroundWindow() };
+        let mut fg_pid = Self::window_pid(fg);
+
+        if fg.is_null() || fg_pid == self_pid {
+            if let Some(raw) = saved_target_hwnd {
+                let target = raw as windows_sys::Win32::Foundation::HWND;
+                if Self::focus_window(target) {
+                    fg = unsafe { GetForegroundWindow() };
+                    fg_pid = Self::window_pid(fg);
+                }
+            }
+        }
+
+        if fg.is_null() || fg_pid == self_pid {
+            return Err("Copied · press Ctrl+V".to_string());
+        }
+        if Self::is_target_blocked_by_uipi(fg) {
+            return Err("Copied (Admin app) · Ctrl+V".to_string());
+        }
+        Ok(fg)
+    }
+
+    #[cfg(target_os = "windows")]
+    fn send_key(vk: u16, key_up: bool, extended: bool) -> Result<(), InsertionError> {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+            MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
+            KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC,
+        };
+
+        let mut flags = 0u32;
+        if extended {
+            flags |= KEYEVENTF_EXTENDEDKEY;
+        }
+        if key_up {
+            flags |= KEYEVENTF_KEYUP;
+        }
+        let scan = unsafe { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_VSC) } as u16;
+        let input = INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: vk,
+                    wScan: scan,
+                    dwFlags: flags,
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        };
+        let sent = unsafe { SendInput(1, &input, std::mem::size_of::<INPUT>() as i32) };
+        if sent != 1 {
+            return Err(InsertionError::Failed(
+                "SendInput failed — copied to clipboard, press Ctrl+V.".to_string(),
+            ));
+        }
+        Ok(())
+    }
+
+    #[cfg(target_os = "windows")]
+    fn release_held_modifiers() {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+            GetAsyncKeyState, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_RCONTROL, VK_RMENU,
+            VK_RSHIFT, VK_RWIN,
+        };
+
+        let modifiers: &[(u16, bool)] = &[
+            (VK_LSHIFT, false),
+            (VK_RSHIFT, false),
+            (VK_LMENU, false),
+            (VK_RMENU, true),
+            (VK_LWIN, true),
+            (VK_RWIN, true),
+            (VK_LCONTROL, false),
+            (VK_RCONTROL, true),
+        ];
+
+        // First give the user a short window to physically release shortcut keys.
+        let mut waited_ms = 0u64;
+        while waited_ms < 360 {
+            let any_down = modifiers
+                .iter()
+                .any(|(vk, _)| unsafe { GetAsyncKeyState(*vk as i32) } < 0);
+            if !any_down {
+                break;
+            }
+            thread::sleep(Duration::from_millis(15));
+            waited_ms += 15;
+        }
+
+        // Force-release any modifier still logically held so Ctrl+V isn't turned into
+        // Ctrl+Shift+V or Ctrl+Alt+V.
+        let mut released_any = false;
+        for (vk, extended) in modifiers {
+            if unsafe { GetAsyncKeyState(*vk as i32) } < 0 {
+                let _ = Self::send_key(*vk, true, *extended);
+                released_any = true;
+            }
+        }
+        if released_any {
+            thread::sleep(Duration::from_millis(15));
+        }
+    }
+
     fn trigger_paste_shortcut() -> Result<(), InsertionError> {
         #[cfg(target_os = "windows")]
         {
-            use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-                SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_CONTROL,
-                VK_V,
-            };
+            use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_LCONTROL, VK_V};
 
-            fn key_input(vk: u16, flags: u32) -> INPUT {
-                INPUT {
-                    r#type: INPUT_KEYBOARD,
-                    Anonymous: INPUT_0 {
-                        ki: KEYBDINPUT {
-                            wVk: vk,
-                            wScan: 0,
-                            dwFlags: flags,
-                            time: 0,
-                            dwExtraInfo: 0,
-                        },
-                    },
-                }
-            }
-
-            let inputs = [
-                key_input(VK_CONTROL, 0),
-                key_input(VK_V, 0),
-                key_input(VK_V, KEYEVENTF_KEYUP),
-                key_input(VK_CONTROL, KEYEVENTF_KEYUP),
-            ];
-
-            let sent = unsafe {
-                SendInput(
-                    inputs.len() as u32,
-                    inputs.as_ptr(),
-                    std::mem::size_of::<INPUT>() as i32,
-                )
-            };
-            if sent as usize != inputs.len() {
-                return Err(InsertionError::Failed(
-                    "SendInput failed (target window may be elevated or blocked by UIPI)."
-                        .to_string(),
-                ));
-            }
+            Self::release_held_modifiers();
+            Self::send_key(VK_LCONTROL, false, false)?;
+            thread::sleep(Duration::from_millis(20));
+            Self::send_key(VK_V, false, false)?;
+            thread::sleep(Duration::from_millis(25));
+            let up_v = Self::send_key(VK_V, true, false);
+            thread::sleep(Duration::from_millis(15));
+            let up_ctrl = Self::send_key(VK_LCONTROL, true, false);
+            up_v?;
+            up_ctrl?;
             Ok(())
         }
 
@@ -87,6 +314,77 @@ impl ClipboardTextInserter {
             ))
         }
     }
+
+    pub fn insert_into(
+        &self,
+        text: &str,
+        behavior: InsertionBehavior,
+        target_hwnd: Option<isize>,
+    ) -> Result<InsertionOutcome, InsertionError> {
+        let mut clipboard =
+            Clipboard::new().map_err(|e| InsertionError::Failed(format!("clipboard open: {e}")))?;
+
+        if behavior == InsertionBehavior::ClipboardOnly {
+            Self::write_clipboard_with_retry(&mut clipboard, text)?;
+            return Ok(InsertionOutcome {
+                strategy: InsertionStrategy::ClipboardOnly,
+                message: Some("Copied · press Ctrl+V".to_string()),
+            });
+        }
+
+        #[cfg(target_os = "windows")]
+        let target_check = Self::prepare_windows_target(target_hwnd);
+
+        #[cfg(target_os = "windows")]
+        if let Err(notice) = target_check {
+            // Keep final text safely on the clipboard (never overwrite with previous clipboard).
+            Self::write_clipboard_with_retry(&mut clipboard, text)?;
+            return Ok(InsertionOutcome {
+                strategy: InsertionStrategy::ClipboardOnly,
+                message: Some(notice),
+            });
+        }
+
+        let _ = target_hwnd; // Silence unused warning on non-Windows targets.
+
+        let previous_text = clipboard.get_text().ok();
+        Self::write_clipboard_with_retry(&mut clipboard, text)?;
+
+        #[cfg(target_os = "windows")]
+        let seq_after_write = Self::clipboard_sequence_number();
+
+        // Give Windows clipboard listeners, Chromium/Electron apps, and target window time to settle.
+        thread::sleep(Duration::from_millis(80));
+
+        if let Err(err) = Self::trigger_paste_shortcut() {
+            // Preserve the final text in the clipboard on paste failure.
+            return Err(err);
+        }
+
+        // Restore previous clipboard text after a generous delay so slow web/Electron apps
+        // finish reading CF_UNICODETEXT before the clipboard changes back.
+        if let Some(prev) = previous_text {
+            let restore_delay_ms = if text.len() > 4000 { 2000 } else { 1500 };
+            thread::spawn(move || {
+                thread::sleep(Duration::from_millis(restore_delay_ms));
+                #[cfg(target_os = "windows")]
+                {
+                    // Do not clobber anything the user copied in the meantime.
+                    if Self::clipboard_sequence_number() != seq_after_write {
+                        return;
+                    }
+                }
+                if let Ok(mut cb) = Clipboard::new() {
+                    let _ = cb.set_text(prev);
+                }
+            });
+        }
+
+        Ok(InsertionOutcome {
+            strategy: InsertionStrategy::ClipboardPaste,
+            message: None,
+        })
+    }
 }
 
 impl Default for ClipboardTextInserter {
@@ -101,40 +399,7 @@ impl TextInserter for ClipboardTextInserter {
         text: &str,
         behavior: InsertionBehavior,
     ) -> Result<InsertionStrategy, InsertionError> {
-        let mut clipboard =
-            Clipboard::new().map_err(|e| InsertionError::Failed(format!("clipboard open: {e}")))?;
-
-        if behavior == InsertionBehavior::ClipboardOnly {
-            clipboard
-                .set_text(text.to_string())
-                .map_err(|e| InsertionError::Failed(format!("clipboard write: {e}")))?;
-            return Ok(InsertionStrategy::ClipboardOnly);
-        }
-
-        let previous_text = clipboard.get_text().ok();
-        clipboard
-            .set_text(text.to_string())
-            .map_err(|e| InsertionError::Failed(format!("clipboard write: {e}")))?;
-
-        // Give the OS clipboard and target window a brief moment to settle.
-        thread::sleep(Duration::from_millis(40));
-
-        if let Err(err) = Self::trigger_paste_shortcut() {
-            // Preserve the final text in the clipboard on paste failure.
-            return Err(err);
-        }
-
-        // Scale clipboard restore delay slightly for large text/multiline pastes.
-        if let Some(prev) = previous_text {
-            let restore_delay_ms = if text.len() > 4000 { 450 } else { 220 };
-            thread::spawn(move || {
-                thread::sleep(Duration::from_millis(restore_delay_ms));
-                if let Ok(mut cb) = Clipboard::new() {
-                    let _ = cb.set_text(prev);
-                }
-            });
-        }
-
-        Ok(InsertionStrategy::ClipboardPaste)
+        self.insert_into(text, behavior, None)
+            .map(|outcome| outcome.strategy)
     }
 }

@@ -86,6 +86,30 @@ pub fn show_and_position_widget(app: &AppHandle, prefs: &WidgetPreferences) {
 
         let px = mon_pos.x + (lx * scale).round() as i32;
         let py = mon_pos.y + (ly * scale).round() as i32;
+        let pw = (w * scale).round() as i32;
+        let ph = (h * scale).round() as i32;
+
+        #[cfg(target_os = "windows")]
+        {
+            use windows_sys::Win32::UI::WindowsAndMessaging::{
+                SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_SHOWWINDOW,
+            };
+            if let Ok(hwnd) = win.hwnd() {
+                unsafe {
+                    SetWindowPos(
+                        hwnd.0 as _,
+                        HWND_TOPMOST,
+                        px,
+                        py,
+                        pw,
+                        ph,
+                        SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                    );
+                }
+                return;
+            }
+        }
+
         let _ = win.set_position(PhysicalPosition::new(px, py));
     } else {
         let _ = win.set_position(LogicalPosition::new(400.0, 600.0));
