@@ -85,8 +85,8 @@ def trim_silence_pcm16(
     *,
     sample_rate_hz: int = DEFAULT_SAMPLE_RATE_HZ,
     frame_ms: int = 30,
-    rms_threshold: float = 0.008,
-    pad_ms: int = 180,
+    rms_threshold: float = 0.002,
+    pad_ms: int = 250,
 ) -> bytes:
     """Trim leading and trailing silence in memory to cut hallucinations and latency."""
     if not pcm16_bytes:

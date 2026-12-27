@@ -773,19 +773,29 @@ class EngineServer:
 
             trimmed = trim_silence_pcm16(pcm16, sample_rate_hz=DEFAULT_SAMPLE_RATE_HZ)
             if not trimmed:
-                self.emit_event(
-                    EventName.TRANSCRIPTION_COMPLETED,
-                    {
-                        "operation_id": op_id,
-                        "transcript": "",
-                        "detected_language": None,
-                        "provider_id": provider_id,
-                        "model_id": "",
-                        "duration_ms": 0,
-                    },
-                    operation_id=op_id,
-                )
-                return
+                # Never drop soft-spoken recordings >= 0.25s (laptop mics can sit below 0.002 RMS).
+                if len(pcm16) >= DEFAULT_SAMPLE_RATE_HZ // 2:
+                    logger.info(
+                        "Audio RMS low for '%s'; keeping raw %d bytes instead of dropping",
+                        op_id,
+                        len(pcm16),
+                    )
+                    trimmed = pcm16
+                else:
+                    logger.info("Empty/too-short silence for '%s'; emitting empty completion", op_id)
+                    self.emit_event(
+                        EventName.TRANSCRIPTION_COMPLETED,
+                        {
+                            "operation_id": op_id,
+                            "transcript": "",
+                            "detected_language": None,
+                            "provider_id": provider_id,
+                            "model_id": "",
+                            "duration_ms": 0,
+                        },
+                        operation_id=op_id,
+                    )
+                    return
 
             req = TranscriptionRequest(
                 operation_id=op_id,
@@ -883,7 +893,17 @@ class EngineServer:
                 )
 
             if self._is_cancelled(op_id):
+                logger.info("Operation '%s' was cancelled before emitting transcript", op_id)
                 return
+
+            logger.info(
+                "STT completed for '%s': provider=%s model=%s chars=%d ms=%d",
+                op_id,
+                result.provider_id,
+                result.model_id,
+                len(result.transcript),
+                result.duration_ms,
+            )
 
             self.emit_event(
                 EventName.TRANSCRIPTION_COMPLETED,
@@ -900,6 +920,7 @@ class EngineServer:
 
             final_text = result.transcript.strip()
             if not final_text:
+                logger.info("Empty transcript for '%s'; skipping insertion", op_id)
                 return
 
             writing_mode_str = str(meta.get("writing_mode", "smart"))
@@ -933,6 +954,13 @@ class EngineServer:
                         primary_api_key=enh_key_str,
                     )
                     final_text = enh_res.enhanced_text
+                    logger.info(
+                        "Enhancement completed for '%s': provider=%s model=%s chars=%d",
+                        op_id,
+                        enh_res.provider_id,
+                        enh_res.model_id,
+                        len(final_text),
+                    )
                     self.emit_event(
                         EventName.ENHANCEMENT_COMPLETED,
                         {
@@ -949,7 +977,16 @@ class EngineServer:
                 except Exception as enh_exc:
                     # Preserve original transcript on enhancement failure — never lose user speech.
                     logger.warning("Enhancement failed for '%s', using raw transcript: %s", op_id, enh_exc)
+            else:
+                logger.info(
+                    "Skipping enhancement for '%s' (enabled=%s, provider=%s, has_key=%s)",
+                    op_id,
+                    enh_enabled,
+                    enh_provider,
+                    bool(enh_key_str),
+                )
 
+            logger.info("Emitting insertion.request for '%s' (chars=%d)", op_id, len(final_text))
             self.emit_event(
                 EventName.INSERTION_REQUEST,
                 {

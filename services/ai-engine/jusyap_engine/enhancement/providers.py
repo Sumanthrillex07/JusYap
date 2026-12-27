@@ -150,7 +150,11 @@ def enhance_with_provider(
             )
             if resp.status_code in (401, 403):
                 raise PermissionError(f"Authentication failed for '{provider_id}'.")
-            resp.raise_for_status()
+            if resp.status_code >= 400:
+                detail = resp.text[:240].strip()
+                raise EnhancementError(
+                    f"Provider '{provider_id}' returned HTTP {resp.status_code}: {detail}"
+                )
             data = resp.json()
             text = str(data["choices"][0]["message"]["content"]).strip()
 

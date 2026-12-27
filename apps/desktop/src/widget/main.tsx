@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useState } from "react";
+import { StrictMode, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { listen } from "@tauri-apps/api/event";
 import type { AnimationLevel, WidgetState, WritingMode } from "@shared/contracts/ipc";
@@ -18,6 +18,8 @@ function WidgetApp() {
   const [errorMessage, setErrorMessage] = useState<string | undefined>(undefined);
   const [preservedText, setPreservedText] = useState<string | undefined>(undefined);
   const [operationId, setOperationId] = useState<string | null>(null);
+  const hideTimerRef = useRef<number | null>(null);
+  const watchdogRef = useRef<number | null>(null);
   const [prefs, setPrefs] = useState<WidgetPreferences>({
     position: "bottom_center",
     size: "normal",
@@ -28,6 +30,36 @@ function WidgetApp() {
   });
 
   useEffect(() => {
+    const clearTimers = () => {
+      if (hideTimerRef.current !== null) {
+        window.clearTimeout(hideTimerRef.current);
+        hideTimerRef.current = null;
+      }
+      if (watchdogRef.current !== null) {
+        window.clearTimeout(watchdogRef.current);
+        watchdogRef.current = null;
+      }
+    };
+
+    const scheduleHide = (delayMs: number) => {
+      if (hideTimerRef.current !== null) window.clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = window.setTimeout(() => {
+        hideTimerRef.current = null;
+        setState("hidden");
+        void desktopApi.hideWidget();
+      }, delayMs);
+    };
+
+    const armWatchdog = () => {
+      if (watchdogRef.current !== null) window.clearTimeout(watchdogRef.current);
+      watchdogRef.current = window.setTimeout(() => {
+        watchdogRef.current = null;
+        setErrorMessage("Request timed out");
+        setState("error");
+        scheduleHide(2500);
+      }, 20_000);
+    };
+
     const prefersReduced =
       typeof window.matchMedia === "function" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -46,9 +78,11 @@ function WidgetApp() {
       "ipc://event",
       ({ payload: ev }) => {
         if (ev.event === "recording.started") {
+          clearTimers();
           setOperationId(ev.operation_id ?? null);
           setLevels(EMPTY_LEVELS);
           setElapsedMs(0);
+          setProgress(0);
           setErrorMessage(undefined);
           setPreservedText(undefined);
           setState("recording");
@@ -60,33 +94,39 @@ function WidgetApp() {
         } else if (ev.event === "recording.stopped") {
           setProgress(0);
           setState("processing");
+          armWatchdog();
         } else if (ev.event === "transcription.progress") {
           setProgress(Number(ev.payload.percent ?? 0));
           setState("processing");
+          armWatchdog();
         } else if (ev.event === "transcription.completed") {
           const text = String(ev.payload.transcript ?? "").trim();
           if (!text) {
+            clearTimers();
             setErrorMessage("No speech detected");
             setState("error");
-            setTimeout(() => {
-              setState("hidden");
-              void desktopApi.hideWidget();
-            }, 1500);
+            scheduleHide(1500);
+          } else {
+            setProgress(100);
+            setState("enhancing");
+            armWatchdog();
           }
         } else if (ev.event === "enhancement.started") {
           setState("enhancing");
+          armWatchdog();
         } else if (ev.event === "insertion.request") {
           setState("inserting");
+          armWatchdog();
         } else if (ev.event === "operation.cancelled") {
+          clearTimers();
           setLevels(EMPTY_LEVELS);
           setState("cancelled");
-          setTimeout(() => {
-            setState("hidden");
-            void desktopApi.hideWidget();
-          }, 900);
+          scheduleHide(900);
         } else if (ev.event === "engine.error") {
+          clearTimers();
           setErrorMessage(String(ev.payload.message ?? "Engine error"));
           setState("error");
+          scheduleHide(3500);
         }
       },
     ).then((fn) => unlisteners.push(fn));
@@ -94,12 +134,10 @@ function WidgetApp() {
     void listen<{ ok: boolean; error?: string; text?: string }>(
       "insertion://result",
       ({ payload }) => {
+        clearTimers();
         if (payload.ok) {
           setState("success");
-          setTimeout(() => {
-            setState("hidden");
-            void desktopApi.hideWidget();
-          }, 1500);
+          scheduleHide(1500);
         } else {
           setErrorMessage(payload.error ?? "Insertion failed");
           setPreservedText(payload.text);
@@ -107,6 +145,13 @@ function WidgetApp() {
         }
       },
     ).then((fn) => unlisteners.push(fn));
+
+    void listen<{ text?: string }>("insertion://preview", ({ payload }) => {
+      clearTimers();
+      setErrorMessage("Ready to copy");
+      setPreservedText(payload.text);
+      setState("error");
+    }).then((fn) => unlisteners.push(fn));
 
     void listen<WritingMode>("settings://writing-mode", ({ payload }) => {
       setWritingMode(payload);
@@ -117,6 +162,7 @@ function WidgetApp() {
     }).then((fn) => unlisteners.push(fn));
 
     return () => {
+      clearTimers();
       unlisteners.forEach((fn) => fn());
     };
   }, []);
