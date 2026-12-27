@@ -106,7 +106,7 @@ pub fn start_recording_op(app: &AppHandle) -> Result<String, String> {
 
     state
         .supervisor
-        .request("recording.start", params, Duration::from_secs(5))
+        .request("recording.start", params, Duration::from_secs(10))
         .map_err(|e| e.to_string())?;
 
     if let Ok(mut active) = state.active_operation_id.lock() {

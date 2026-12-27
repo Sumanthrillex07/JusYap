@@ -294,12 +294,18 @@ fn set_widget_preferences(
 #[tauri::command]
 fn show_widget(app: tauri::AppHandle, state: State<'_, AppState>) {
     let prefs = state.widget.lock().map(|w| w.clone()).unwrap_or_default();
-    widget::show_and_position_widget(&app, &prefs);
+    let w_handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        widget::show_and_position_widget(&w_handle, &prefs);
+    });
 }
 
 #[tauri::command]
 fn hide_widget(app: tauri::AppHandle) {
-    widget::hide_widget(&app);
+    let w_handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        widget::hide_widget(&w_handle);
+    });
 }
 
 #[tauri::command]
@@ -433,7 +439,11 @@ pub fn run() {
                         .try_state::<AppState>()
                         .and_then(|s| s.widget.lock().ok().map(|w| w.clone()))
                         .unwrap_or_default();
-                    widget::show_and_position_widget(&emit_handle, &prefs);
+                    let w_handle = emit_handle.clone();
+                    // Never block the stdout IPC reader thread on Win32 window calls.
+                    let _ = emit_handle.run_on_main_thread(move || {
+                        widget::show_and_position_widget(&w_handle, &prefs);
+                    });
                 }
                 if matches!(
                     ev.event.as_str(),

@@ -141,16 +141,15 @@ class SoundDeviceRecorder:
         self._on_hard_limit = on_hard_limit
         self._on_error = on_error
         self._lock = threading.Lock()
+        self._active = threading.Event()
         self._stream = None
         self._buffer: BoundedAudioBuffer | None = None
         self._last_level_emit = 0.0
-        self._recording = False
         self.sample_rate_hz = DEFAULT_SAMPLE_RATE_HZ
 
     @property
     def is_recording(self) -> bool:
-        with self._lock:
-            return self._recording
+        return self._active.is_set()
 
     def start(
         self,
@@ -162,7 +161,7 @@ class SoundDeviceRecorder:
     ) -> None:
         sd = _import_sounddevice()
         with self._lock:
-            if self._recording:
+            if self._active.is_set() or self._stream is not None:
                 raise AudioCaptureError("Recording is already active.")
 
             dev_arg: int | None = None
@@ -181,94 +180,111 @@ class SoundDeviceRecorder:
             self.sample_rate_hz = sample_rate_hz
             self._last_level_emit = 0.0
 
-            # Build candidate (rate, channels) configs: target 16k mono first,
-            # then fall back to the device's native WASAPI/OS rate & channels.
-            candidates: list[tuple[int, int]] = [(sample_rate_hz, 1)]
-            try:
-                info = sd.query_devices(dev_arg, kind="input") if dev_arg is not None else sd.query_devices(kind="input")
-                native_rate = int(info.get("default_samplerate", sample_rate_hz))
-                native_ch = max(1, int(info.get("max_input_channels", 1)))
-                for pair in ((native_rate, 1), (native_rate, min(native_ch, 2))):
-                    if pair not in candidates:
-                        candidates.append(pair)
-            except Exception:
-                pass
-
-            stream = None
-            last_exc: Exception | None = None
-            opened_rate = sample_rate_hz
-            opened_ch = 1
-
-            for cand_rate, cand_ch in candidates:
-                def _make_callback(src_rate: int, src_ch: int):
-                    def _callback(indata, frames, time_info, status) -> None:  # noqa: ANN001
-                        del frames, time_info
-                        if status and self._on_error:
-                            logger.warning("Audio input status: %s", status)
-                        if not self.is_recording:
-                            return
-
-                        raw = bytes(indata)
-                        pcm_bytes = (
-                            raw
-                            if (src_rate == sample_rate_hz and src_ch == 1)
-                            else to_mono_pcm16_16khz(
-                                raw,
-                                src_rate_hz=src_rate,
-                                src_channels=src_ch,
-                                dst_rate_hz=sample_rate_hz,
-                            )
-                        )
-                        soft_trig, hard_hit = buf.append(pcm_bytes)
-
-                        now = time.monotonic()
-                        if self._on_level and (now - self._last_level_emit) >= 0.065:
-                            self._last_level_emit = now
-                            levels = compute_pcm16_levels(pcm_bytes, elapsed_ms=buf.elapsed_ms)
-                            self._on_level(levels)
-
-                        if soft_trig and self._on_soft_limit:
-                            self._on_soft_limit(buf.elapsed_ms)
-                        if hard_hit and self._on_hard_limit:
-                            threading.Thread(target=self._on_hard_limit, daemon=True).start()
-
-                    return _callback
-
-                try:
-                    stream = sd.RawInputStream(
-                        samplerate=cand_rate,
-                        channels=cand_ch,
-                        dtype="int16",
-                        blocksize=1024,
-                        device=dev_arg,
-                        callback=_make_callback(cand_rate, cand_ch),
-                    )
-                    stream.start()
-                    opened_rate = cand_rate
-                    opened_ch = cand_ch
-                    break
-                except Exception as exc:
-                    last_exc = exc
-                    stream = None
-
-            if stream is None:
-                buf.clear()
-                self._buffer = None
-                raise AudioCaptureError(f"Failed to open microphone: {last_exc}") from last_exc
-
-            self._stream = stream
-            self._recording = True
-            logger.info(
-                "Started microphone capture (device=%s, open=%dHz/%dch -> %dHz/1ch)",
-                dev_arg,
-                opened_rate,
-                opened_ch,
-                sample_rate_hz,
+        # Build candidate (rate, channels) configs OUTSIDE self._lock so audio
+        # callbacks can never deadlock against start()/stop()/cancel().
+        candidates: list[tuple[int, int]] = [(sample_rate_hz, 1)]
+        try:
+            info = (
+                sd.query_devices(dev_arg, kind="input")
+                if dev_arg is not None
+                else sd.query_devices(kind="input")
             )
+            native_rate = int(info.get("default_samplerate", sample_rate_hz))
+            native_ch = max(1, int(info.get("max_input_channels", 1)))
+            for pair in ((native_rate, 1), (native_rate, min(native_ch, 2))):
+                if pair not in candidates:
+                    candidates.append(pair)
+        except Exception:
+            pass
+
+        stream = None
+        last_exc: Exception | None = None
+        opened_rate = sample_rate_hz
+        opened_ch = 1
+        active_flag = self._active
+
+        for cand_rate, cand_ch in candidates:
+            def _make_callback(src_rate: int, src_ch: int):
+                def _callback(indata, frames, time_info, status) -> None:  # noqa: ANN001
+                    del frames, time_info
+                    if status and self._on_error:
+                        logger.warning("Audio input status: %s", status)
+                    if not active_flag.is_set():
+                        return
+
+                    raw = bytes(indata)
+                    pcm_bytes = (
+                        raw
+                        if (src_rate == sample_rate_hz and src_ch == 1)
+                        else to_mono_pcm16_16khz(
+                            raw,
+                            src_rate_hz=src_rate,
+                            src_channels=src_ch,
+                            dst_rate_hz=sample_rate_hz,
+                        )
+                    )
+                    soft_trig, hard_hit = buf.append(pcm_bytes)
+
+                    now = time.monotonic()
+                    if self._on_level and (now - self._last_level_emit) >= 0.065:
+                        self._last_level_emit = now
+                        levels = compute_pcm16_levels(pcm_bytes, elapsed_ms=buf.elapsed_ms)
+                        try:
+                            self._on_level(levels)
+                        except Exception:
+                            pass
+
+                    if soft_trig and self._on_soft_limit:
+                        self._on_soft_limit(buf.elapsed_ms)
+                    if hard_hit and self._on_hard_limit:
+                        threading.Thread(target=self._on_hard_limit, daemon=True).start()
+
+                return _callback
+
+            try:
+                active_flag.set()
+                stream = sd.RawInputStream(
+                    samplerate=cand_rate,
+                    channels=cand_ch,
+                    dtype="int16",
+                    blocksize=1024,
+                    device=dev_arg,
+                    callback=_make_callback(cand_rate, cand_ch),
+                )
+                stream.start()
+                opened_rate = cand_rate
+                opened_ch = cand_ch
+                break
+            except Exception as exc:
+                active_flag.clear()
+                if stream is not None:
+                    try:
+                        stream.close()
+                    except Exception:
+                        pass
+                last_exc = exc
+                stream = None
+
+        if stream is None:
+            active_flag.clear()
+            buf.clear()
+            with self._lock:
+                self._buffer = None
+            raise AudioCaptureError(f"Failed to open microphone: {last_exc}") from last_exc
+
+        with self._lock:
+            self._stream = stream
+        logger.info(
+            "Started microphone capture (device=%s, open=%dHz/%dch -> %dHz/1ch)",
+            dev_arg,
+            opened_rate,
+            opened_ch,
+            sample_rate_hz,
+        )
 
     def stop(self) -> bytes:
+        self._active.clear()
         with self._lock:
-            self._recording = False
             stream = self._stream
             self._stream = None
             buf = self._buffer
@@ -286,8 +302,8 @@ class SoundDeviceRecorder:
         return buf.drain()
 
     def cancel(self) -> None:
+        self._active.clear()
         with self._lock:
-            self._recording = False
             stream = self._stream
             self._stream = None
             buf = self._buffer
