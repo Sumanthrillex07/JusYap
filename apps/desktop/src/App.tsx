@@ -117,7 +117,7 @@ const AI_PROVIDERS_UI: ReadonlyArray<{
   requiresKey: boolean;
   privacy: string;
 }> = [
-  { id: "groq", label: "Groq", recommendedModel: "llama-3.3-70b-versatile", requiresKey: true, privacy: "Transcript sent to Groq (BYOK)." },
+  { id: "groq", label: "Groq", recommendedModel: "llama-3.1-8b-instant", requiresKey: true, privacy: "Transcript sent to Groq (BYOK)." },
   { id: "openai", label: "OpenAI", recommendedModel: "gpt-4o-mini", requiresKey: true, privacy: "Transcript sent to OpenAI (BYOK)." },
   { id: "gemini", label: "Google Gemini", recommendedModel: "gemini-2.5-flash", requiresKey: true, privacy: "Transcript sent to Google Gemini (BYOK)." },
   { id: "anthropic", label: "Anthropic Claude", recommendedModel: "claude-3-5-haiku-latest", requiresKey: true, privacy: "Transcript sent to Anthropic (BYOK)." },

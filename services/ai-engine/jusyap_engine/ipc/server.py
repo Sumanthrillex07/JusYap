@@ -28,6 +28,7 @@ from jusyap_engine.audio.buffer import (
     DEFAULT_SAMPLE_RATE_HZ,
     DEFAULT_SOFT_LIMIT_SECONDS,
     AudioLevels,
+    trim_silence_pcm16,
 )
 from jusyap_engine.audio.capture import (
     AudioCaptureError,
@@ -770,12 +771,35 @@ class EngineServer:
                 )
                 return
 
+            trimmed = trim_silence_pcm16(pcm16, sample_rate_hz=DEFAULT_SAMPLE_RATE_HZ)
+            if not trimmed:
+                self.emit_event(
+                    EventName.TRANSCRIPTION_COMPLETED,
+                    {
+                        "operation_id": op_id,
+                        "transcript": "",
+                        "detected_language": None,
+                        "provider_id": provider_id,
+                        "model_id": "",
+                        "duration_ms": 0,
+                    },
+                    operation_id=op_id,
+                )
+                return
+
             req = TranscriptionRequest(
                 operation_id=op_id,
-                pcm16_audio=pcm16,
+                pcm16_audio=trimmed,
                 sample_rate_hz=DEFAULT_SAMPLE_RATE_HZ,
                 spoken_language=str(meta.get("spoken_language", "auto")),
                 output_language=str(meta.get("output_language", "auto")),
+            )
+
+            writing_mode_hint = str(meta.get("writing_mode", "smart"))
+            whisper_prompt = (
+                "Technical dictation preserving code identifiers, CLI commands, flags, file paths, and API names."
+                if writing_mode_hint == "developer"
+                else None
             )
 
             self.emit_event(
@@ -795,15 +819,37 @@ class EngineServer:
                     raise PermissionError(
                         "Groq API key is missing. Add it in Settings → AI Models."
                     )
-                logger.info("Transcribing %d bytes via Groq Whisper", len(pcm16))
-                result = make_groq_whisper_provider(api_key=api_key_str).transcribe(req)
+                # Use full whisper-large-v3 for multilingual/non-English accuracy,
+                # turbo for ultra-fast English dictation.
+                spoken_hint = str(meta.get("spoken_language", "auto"))
+                groq_model = (
+                    "whisper-large-v3-turbo"
+                    if spoken_hint == "en"
+                    else "whisper-large-v3"
+                )
+                logger.info(
+                    "Transcribing %d bytes (trimmed from %d) via Groq Whisper (%s)",
+                    len(trimmed),
+                    len(pcm16),
+                    groq_model,
+                )
+                result = make_groq_whisper_provider(api_key=api_key_str).transcribe(
+                    req,
+                    model_id=groq_model,
+                    prompt=whisper_prompt,
+                    temperature=0.0,
+                )
             elif provider_id == "openai_whisper":
                 if not api_key_str:
                     raise PermissionError(
                         "OpenAI API key is missing. Add it in Settings → AI Models."
                     )
-                logger.info("Transcribing %d bytes via OpenAI Whisper", len(pcm16))
-                result = make_openai_whisper_provider(api_key=api_key_str).transcribe(req)
+                logger.info("Transcribing %d bytes via OpenAI Whisper", len(trimmed))
+                result = make_openai_whisper_provider(api_key=api_key_str).transcribe(
+                    req,
+                    prompt=whisper_prompt,
+                    temperature=0.0,
+                )
             else:
                 if not self._stt.is_available():
                     self.emit_event(

@@ -36,7 +36,7 @@ ENHANCEMENT_PROVIDER_SPECS: tuple[EnhancementProviderSpec, ...] = (
     EnhancementProviderSpec(
         provider_id="groq",
         display_name="Groq",
-        recommended_model="llama-3.3-70b-versatile",
+        recommended_model="llama-3.1-8b-instant",
         requires_api_key=True,
         is_local=False,
         default_base_url="https://api.groq.com/openai/v1",

@@ -80,6 +80,44 @@ def chunk_pcm16(
     return chunks
 
 
+def trim_silence_pcm16(
+    pcm16_bytes: bytes,
+    *,
+    sample_rate_hz: int = DEFAULT_SAMPLE_RATE_HZ,
+    frame_ms: int = 30,
+    rms_threshold: float = 0.008,
+    pad_ms: int = 180,
+) -> bytes:
+    """Trim leading and trailing silence in memory to cut hallucinations and latency."""
+    if not pcm16_bytes:
+        return b""
+    frame_samples = max(1, int(sample_rate_hz * frame_ms / 1000))
+    frame_bytes = frame_samples * BYTES_PER_SAMPLE
+    total_len = (len(pcm16_bytes) // BYTES_PER_SAMPLE) * BYTES_PER_SAMPLE
+    if total_len <= frame_bytes * 2:
+        return pcm16_bytes[:total_len]
+
+    first_active: int | None = None
+    last_active: int | None = None
+    for offset in range(0, total_len, frame_bytes):
+        chunk = pcm16_bytes[offset : min(offset + frame_bytes, total_len)]
+        if compute_pcm16_levels(chunk, speech_rms_threshold=rms_threshold).is_speech:
+            if first_active is None:
+                first_active = offset
+            last_active = offset + len(chunk)
+
+    if first_active is None or last_active is None:
+        # Whole buffer is silence — avoid hallucinated Whisper text on dead air.
+        return b""
+
+    pad_bytes = int(sample_rate_hz * pad_ms / 1000) * BYTES_PER_SAMPLE
+    start = max(0, first_active - pad_bytes)
+    end = min(total_len, last_active + pad_bytes)
+    start = (start // BYTES_PER_SAMPLE) * BYTES_PER_SAMPLE
+    end = (end // BYTES_PER_SAMPLE) * BYTES_PER_SAMPLE
+    return pcm16_bytes[start:end]
+
+
 class BoundedAudioBuffer:
     """Thread-safe bounded in-memory PCM16 buffer with soft/hard duration limits."""
 

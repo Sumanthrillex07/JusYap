@@ -9,6 +9,7 @@ from jusyap_engine.audio.buffer import (
     BoundedAudioBuffer,
     chunk_pcm16,
     compute_pcm16_levels,
+    trim_silence_pcm16,
 )
 from jusyap_engine.audio.capture import to_mono_pcm16_16khz
 
@@ -66,3 +67,13 @@ def test_downmix_and_resample_48k_stereo_to_16k_mono() -> None:
     out_samples = struct.unpack(f"<{len(out) // 2}h", out)
     assert len(out_samples) == 1600
     assert all(1999 <= s <= 2001 for s in out_samples)
+
+
+def test_trim_silence_removes_dead_air_and_keeps_speech() -> None:
+    silence = b"\x00\x00" * 16_000  # 1s
+    assert trim_silence_pcm16(silence, sample_rate_hz=16_000) == b""
+
+    tone = _sine_pcm16(amplitude=0.4, seconds=0.4)
+    padded = silence + tone + silence
+    trimmed = trim_silence_pcm16(padded, sample_rate_hz=16_000)
+    assert len(tone) <= len(trimmed) < len(padded)

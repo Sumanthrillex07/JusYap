@@ -80,6 +80,8 @@ class OpenAICompatibleTranscriptionProvider:
         *,
         api_key: str | None = None,
         model_id: str | None = None,
+        prompt: str | None = None,
+        temperature: float = 0.0,
     ) -> TranscriptionResult:
         key = (api_key or self._api_key or "").strip()
         if not key:
@@ -97,7 +99,13 @@ class OpenAICompatibleTranscriptionProvider:
         ):
             url = url[: -len("/transcriptions")] + "/translations"
 
-        data: dict[str, str] = {"model": chosen_model}
+        data: dict[str, str] = {
+            "model": chosen_model,
+            "temperature": str(temperature),
+            "response_format": "json",
+        }
+        if prompt and prompt.strip():
+            data["prompt"] = prompt.strip()
         if request.spoken_language and request.spoken_language != "auto" and url.endswith("/transcriptions"):
             data["language"] = request.spoken_language
 
