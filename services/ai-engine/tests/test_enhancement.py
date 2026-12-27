@@ -107,3 +107,30 @@ def test_fallback_runs_only_when_explicitly_configured() -> None:
     assert res.enhanced_text == "Recovered via OpenAI."
     assert res.used_fallback is True
     assert res.provider_id == "openai"
+
+
+def test_discovers_active_chat_model_on_404_same_provider() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and request.url.path.endswith("/models"):
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {"id": "whisper-large-v3"},
+                        {"id": "openai/gpt-oss-20b"},
+                    ]
+                },
+            )
+        body = request.content.decode()
+        if "openai/gpt-oss-20b" in body:
+            return httpx.Response(
+                200,
+                json={"choices": [{"message": {"content": "Polished via discovered model."}}]},
+            )
+        return httpx.Response(404, json={"error": {"code": "model_not_found"}})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    res = enhance_with_provider(_req(), provider_id="groq", api_key="k", client=client)
+    assert res.enhanced_text == "Polished via discovered model."
+    assert res.model_id == "openai/gpt-oss-20b"
+    assert res.provider_id == "groq"

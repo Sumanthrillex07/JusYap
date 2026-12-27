@@ -101,6 +101,67 @@ def list_enhancement_provider_specs() -> list[dict[str, Any]]:
     return [asdict(s) for s in ENHANCEMENT_PROVIDER_SPECS]
 
 
+_NON_CHAT_TOKENS = (
+    "whisper",
+    "tts",
+    "orpheus",
+    "guard",
+    "safeguard",
+    "embed",
+    "playai",
+    "compound",
+    "distil-whisper",
+)
+
+_MODEL_CACHE: dict[tuple[str, str], str] = {}
+
+
+def _pick_chat_model(model_ids: list[str]) -> str | None:
+    """Choose the best active chat model from an OpenAI-compatible `/models` response."""
+    candidates = [
+        m for m in model_ids if m and not any(tok in m.lower() for tok in _NON_CHAT_TOKENS)
+    ]
+    if not candidates:
+        return None
+    for preferred in (
+        "openai/gpt-oss-120b",
+        "openai/gpt-oss-20b",
+        "llama-3.3-70b-versatile",
+        "llama-3.1-8b-instant",
+    ):
+        if preferred in candidates:
+            return preferred
+    for prefix in ("qwen/", "openai/gpt-oss", "llama-", "meta-llama/"):
+        for c in candidates:
+            if c.lower().startswith(prefix):
+                return c
+    return candidates[0]
+
+
+def _discover_active_chat_model(
+    http: httpx.Client,
+    *,
+    provider_id: str,
+    base_url: str,
+    headers: dict[str, str],
+) -> str | None:
+    cache_key = (provider_id, base_url)
+    if cache_key in _MODEL_CACHE:
+        return _MODEL_CACHE[cache_key]
+    try:
+        resp = http.get(f"{base_url}/models", headers=headers)
+        if resp.status_code != 200:
+            return None
+        items = resp.json().get("data", [])
+        ids = [str(item.get("id", "")) for item in items if isinstance(item, dict)]
+        chosen = _pick_chat_model(ids)
+        if chosen:
+            _MODEL_CACHE[cache_key] = chosen
+        return chosen
+    except Exception:
+        return None
+
+
 def _clean_base_url(url: str) -> str:
     return url.rstrip("/")
 
@@ -136,18 +197,39 @@ def enhance_with_provider(
             headers = {"Content-Type": "application/json"}
             if key:
                 headers["Authorization"] = f"Bearer {key}"
-            resp = http.post(
-                f"{resolved_base}/chat/completions",
-                headers=headers,
-                json={
-                    "model": chosen_model,
-                    "temperature": 0.2,
-                    "messages": [
-                        {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": user_prompt},
-                    ],
-                },
-            )
+            cache_key = (provider_id, resolved_base)
+            if not model_id and cache_key in _MODEL_CACHE:
+                chosen_model = _MODEL_CACHE[cache_key]
+
+            def _post_chat(model_name: str) -> httpx.Response:
+                return http.post(
+                    f"{resolved_base}/chat/completions",
+                    headers=headers,
+                    json={
+                        "model": model_name,
+                        "temperature": 0.2,
+                        "messages": [
+                            {"role": "system", "content": system_prompt},
+                            {"role": "user", "content": user_prompt},
+                        ],
+                    },
+                )
+
+            resp = _post_chat(chosen_model)
+            # If the default model is missing/deprecated on this account (e.g. Groq 404),
+            # dynamically pick an active chat model from the SAME provider (never switches providers).
+            if resp.status_code == 404 and not model_id:
+                _MODEL_CACHE.pop(cache_key, None)
+                discovered = _discover_active_chat_model(
+                    http,
+                    provider_id=provider_id,
+                    base_url=resolved_base,
+                    headers=headers,
+                )
+                if discovered and discovered != chosen_model:
+                    chosen_model = discovered
+                    resp = _post_chat(chosen_model)
+
             if resp.status_code in (401, 403):
                 raise PermissionError(f"Authentication failed for '{provider_id}'.")
             if resp.status_code >= 400:

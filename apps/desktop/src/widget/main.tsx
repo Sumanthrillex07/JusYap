@@ -1,5 +1,5 @@
 import { StrictMode, useEffect, useRef, useState } from "react";
-import { createRoot } from "react-dom/client";
+import { createRoot, type Root } from "react-dom/client";
 import { listen } from "@tauri-apps/api/event";
 import type { AnimationLevel, WidgetState, WritingMode } from "@shared/contracts/ipc";
 import { FloatingWidget } from "./FloatingWidget";
@@ -72,9 +72,19 @@ function WidgetApp() {
       return;
     }
 
+    let disposed = false;
     const unlisteners: Array<() => void> = [];
+    const register = (p: Promise<() => void>) => {
+      void p.then((fn) => {
+        if (disposed) {
+          fn();
+        } else {
+          unlisteners.push(fn);
+        }
+      });
+    };
 
-    void listen<{ event: string; operation_id?: string; payload: Record<string, unknown> }>(
+    register(listen<{ event: string; operation_id?: string; payload: Record<string, unknown> }>(
       "ipc://event",
       ({ payload: ev }) => {
         if (ev.event === "recording.started") {
@@ -129,9 +139,9 @@ function WidgetApp() {
           scheduleHide(3500);
         }
       },
-    ).then((fn) => unlisteners.push(fn));
+    ));
 
-    void listen<{ ok: boolean; error?: string; text?: string }>(
+    register(listen<{ ok: boolean; error?: string; text?: string }>(
       "insertion://result",
       ({ payload }) => {
         clearTimers();
@@ -144,24 +154,25 @@ function WidgetApp() {
           setState("error");
         }
       },
-    ).then((fn) => unlisteners.push(fn));
+    ));
 
-    void listen<{ text?: string }>("insertion://preview", ({ payload }) => {
+    register(listen<{ text?: string }>("insertion://preview", ({ payload }) => {
       clearTimers();
       setErrorMessage("Ready to copy");
       setPreservedText(payload.text);
       setState("error");
-    }).then((fn) => unlisteners.push(fn));
+    }));
 
-    void listen<WritingMode>("settings://writing-mode", ({ payload }) => {
+    register(listen<WritingMode>("settings://writing-mode", ({ payload }) => {
       setWritingMode(payload);
-    }).then((fn) => unlisteners.push(fn));
+    }));
 
-    void listen<WidgetPreferences>("settings://widget-prefs", ({ payload }) => {
+    register(listen<WidgetPreferences>("settings://widget-prefs", ({ payload }) => {
       setPrefs(payload);
-    }).then((fn) => unlisteners.push(fn));
+    }));
 
     return () => {
+      disposed = true;
       clearTimers();
       unlisteners.forEach((fn) => fn());
     };
@@ -195,7 +206,11 @@ function WidgetApp() {
 
 const el = document.getElementById("widget-root");
 if (!el) throw new Error("#widget-root missing");
-createRoot(el).render(
+const win = window as unknown as { __jusyapWidgetRoot?: Root };
+if (!win.__jusyapWidgetRoot) {
+  win.__jusyapWidgetRoot = createRoot(el);
+}
+win.__jusyapWidgetRoot.render(
   <StrictMode>
     <WidgetApp />
   </StrictMode>,
