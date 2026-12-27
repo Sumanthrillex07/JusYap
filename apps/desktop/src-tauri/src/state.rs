@@ -35,6 +35,9 @@ pub struct SettingsSnapshot {
     pub spoken_language: String,
     pub output_language: String,
     pub transcription_provider: String,
+    pub enhancement_enabled: bool,
+    pub primary_enhancement_provider: String,
+    pub fallback_enhancement_provider: Option<String>,
     pub shortcut: ShortcutConfig,
     pub active_operation_id: Option<String>,
     pub engine: SupervisorStatus,
@@ -49,6 +52,9 @@ pub struct AppState {
     pub spoken_language: Mutex<String>,
     pub output_language: Mutex<String>,
     pub transcription_provider: Mutex<String>,
+    pub enhancement_enabled: Mutex<bool>,
+    pub primary_enhancement_provider: Mutex<String>,
+    pub fallback_enhancement_provider: Mutex<Option<String>>,
     pub shortcut: Mutex<ShortcutConfig>,
     pub active_operation_id: Mutex<Option<String>>,
     next_op_id: AtomicU64,
@@ -65,6 +71,9 @@ impl AppState {
             spoken_language: Mutex::new("auto".to_string()),
             output_language: Mutex::new("auto".to_string()),
             transcription_provider: Mutex::new("faster_whisper".to_string()),
+            enhancement_enabled: Mutex::new(true),
+            primary_enhancement_provider: Mutex::new("groq".to_string()),
+            fallback_enhancement_provider: Mutex::new(None),
             shortcut: Mutex::new(ShortcutConfig {
                 accelerator: DEFAULT_SHORTCUT.to_string(),
                 recording_mode: RecordingMode::Toggle,
@@ -107,6 +116,17 @@ impl AppState {
                 .lock()
                 .map(|v| v.clone())
                 .unwrap_or_else(|_| "faster_whisper".to_string()),
+            enhancement_enabled: self.enhancement_enabled.lock().map(|v| *v).unwrap_or(true),
+            primary_enhancement_provider: self
+                .primary_enhancement_provider
+                .lock()
+                .map(|v| v.clone())
+                .unwrap_or_else(|_| "groq".to_string()),
+            fallback_enhancement_provider: self
+                .fallback_enhancement_provider
+                .lock()
+                .ok()
+                .and_then(|v| v.clone()),
             shortcut: self
                 .shortcut
                 .lock()

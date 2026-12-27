@@ -88,6 +88,9 @@ export interface SettingsSnapshot {
   spoken_language: string;
   output_language: string;
   transcription_provider: string;
+  enhancement_enabled: boolean;
+  primary_enhancement_provider: string;
+  fallback_enhancement_provider: string | null;
   shortcut: ShortcutConfig;
   active_operation_id: string | null;
   engine: SupervisorStatus;
@@ -172,5 +175,21 @@ export const desktopApi = {
   testTranscriptionProvider: (providerId: string) =>
     invokeCommand<{ ok: boolean; message: string }>("test_transcription_provider", {
       providerId,
+    }),
+  setProviderApiKey: (providerId: string, apiKey: string) =>
+    invokeCommand<boolean>("set_provider_api_key", { providerId, apiKey }),
+  hasProviderApiKey: (providerId: string) =>
+    invokeCommand<boolean>("has_provider_api_key", { providerId }),
+  deleteProviderApiKey: (providerId: string) =>
+    invokeCommand<boolean>("delete_provider_api_key", { providerId }),
+  setEnhancementPreferences: (
+    enabled: boolean,
+    primaryProvider: string,
+    fallbackProvider: string | null,
+  ) =>
+    invokeCommand<void>("set_enhancement_preferences", {
+      enabled,
+      primaryProvider,
+      fallbackProvider,
     }),
 };

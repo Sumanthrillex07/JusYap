@@ -92,7 +92,7 @@ def test_version_mismatch_is_rejected() -> None:
     assert resp.error.code == ErrorCode.VERSION_MISMATCH
 
 
-def test_unimplemented_method_fails_explicitly_without_faking() -> None:
+def test_invalid_enhancement_and_unknown_method_fail_explicitly() -> None:
     server = EngineServer(stdin=io.StringIO(), stdout=io.StringIO())
     init_resp = server.handle_line(
         _req("1", "engine.init", {"client_version": "0.1.0", "platform": "windows", "arch": "x86_64"})
@@ -103,7 +103,13 @@ def test_unimplemented_method_fails_explicitly_without_faking() -> None:
     assert resp is not None
     assert resp.ok is False
     assert resp.error is not None
-    assert resp.error.code == ErrorCode.PROVIDER_UNAVAILABLE
+    assert resp.error.code == ErrorCode.INVALID_PARAMS
+
+    unknown = server.handle_line(_req("3", "does.not.exist", {}))
+    assert unknown is not None
+    assert unknown.ok is False
+    assert unknown.error is not None
+    assert unknown.error.code == ErrorCode.UNKNOWN_METHOD
 
 
 def test_malformed_json_returns_protocol_error() -> None:

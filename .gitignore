@@ -42,7 +42,8 @@ dist-python/
 *.onnx
 models/
 !services/ai-engine/jusyap_engine/models/
-!services/ai-engine/jusyap_engine/models/**
+!services/ai-engine/jusyap_engine/models/*.py
+!services/ai-engine/jusyap_engine/models/**/*.py
 
 # Databases & local data
 *.db

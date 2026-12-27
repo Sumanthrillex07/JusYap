@@ -4,7 +4,7 @@
 
 JusYap is a local-first, voice-first AI desktop productivity application built with **Tauri 2 (Rust)**, **React + TypeScript + Tailwind CSS**, and a bundled **Python** audio/AI engine communicating over structured **stdio JSON-RPC IPC** (no local HTTP server).
 
-**Status:** Phase 3 — Transcription Providers & Model Manager (see Roadmap below).
+**Status:** Phase 4 — AI Text Enhancement (see Roadmap below).
 
 ## Core Principles
 
@@ -86,7 +86,7 @@ jusyap/
 - [x] **Phase 1:** Desktop foundation, Rust IPC supervisor, PyInstaller sidecar builder, system tray, settings shell
 - [x] **Phase 2:** First real voice vertical slice (global shortcuts, in-memory `sounddevice` capture, `faster-whisper` local STT, clipboard-paste insertion)
 - [x] **Phase 3:** Transcription providers (`faster_whisper`, `whisper_cpp`, `openai_whisper`, `groq_whisper`), separate spoken/output languages, consent-gated local model manager
-- [ ] **Phase 4:** AI text enhancement (Groq, OpenAI, Gemini, Anthropic, Ollama, OpenAI-compatible)
+- [x] **Phase 4:** AI text enhancement (Groq, OpenAI, Gemini, Anthropic, Ollama, OpenAI-compatible), OS keychain BYOK storage, 5 safety-hardened writing modes, explicit-only fallback
 - [ ] **Phase 5:** Signature floating desktop widget & real-time waveform
 - [ ] **Phase 6:** Active-app detection & native/clipboard text insertion engine
 - [ ] **Phase 7:** Complete Settings, Onboarding, History (SQLite, off by default)

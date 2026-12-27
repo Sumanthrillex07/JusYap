@@ -67,10 +67,27 @@ describe("JusYap Phase 1 Settings Shell", () => {
     expect(groqBtn).toHaveAttribute("aria-pressed", "true");
   });
 
+  it("displays AI enhancement providers in exact spec order and writing toggle", () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "AI Models" }));
+    const select = screen.getByLabelText(/Primary provider/i);
+    const options = Array.from((select as HTMLSelectElement).options).map((o) => o.value);
+    expect(options).toEqual([
+      "groq",
+      "openai",
+      "gemini",
+      "anthropic",
+      "ollama",
+      "openai_compatible",
+    ]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Writing" }));
+    expect(screen.getByText(/Enable AI Text Enhancement/i)).toBeInTheDocument();
+  });
+
   it("shows honest non-wired status on upcoming phase sections", () => {
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: /AI Models/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Privacy/i }));
     expect(screen.getByText(/Not wired yet/i)).toBeInTheDocument();
-    expect(screen.getByText(/groq → openai → gemini → anthropic → ollama/i)).toBeInTheDocument();
   });
 });

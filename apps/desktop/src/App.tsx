@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   DEFAULT_APP_WRITING_MODES,
-  ENHANCEMENT_PROVIDER_ORDER,
   IPC_PROTOCOL_VERSION,
   type RecordingMode,
   type ThemePreference,
@@ -40,8 +39,8 @@ const NAV_ITEMS: ReadonlyArray<{
   { id: "voice", label: "Voice" },
   { id: "shortcuts", label: "Shortcuts" },
   { id: "transcription", label: "Transcription" },
-  { id: "ai-models", label: "AI Models", phase: "P4" },
-  { id: "writing", label: "Writing", phase: "P4" },
+  { id: "ai-models", label: "AI Models" },
+  { id: "writing", label: "Writing" },
   { id: "applications", label: "Applications", phase: "P6" },
   { id: "appearance", label: "Appearance" },
   { id: "privacy", label: "Privacy", phase: "P7" },
@@ -103,6 +102,21 @@ const PROVIDER_FALLBACK_OPTIONS: ReadonlyArray<{
   },
 ];
 
+const AI_PROVIDERS_UI: ReadonlyArray<{
+  id: string;
+  label: string;
+  recommendedModel: string;
+  requiresKey: boolean;
+  privacy: string;
+}> = [
+  { id: "groq", label: "Groq", recommendedModel: "llama-3.3-70b-versatile", requiresKey: true, privacy: "Transcript sent to Groq (BYOK)." },
+  { id: "openai", label: "OpenAI", recommendedModel: "gpt-4o-mini", requiresKey: true, privacy: "Transcript sent to OpenAI (BYOK)." },
+  { id: "gemini", label: "Google Gemini", recommendedModel: "gemini-2.5-flash", requiresKey: true, privacy: "Transcript sent to Google Gemini (BYOK)." },
+  { id: "anthropic", label: "Anthropic Claude", recommendedModel: "claude-3-5-haiku-latest", requiresKey: true, privacy: "Transcript sent to Anthropic (BYOK)." },
+  { id: "ollama", label: "Ollama (Local)", recommendedModel: "llama3.2", requiresKey: false, privacy: "Runs locally at 127.0.0.1:11434." },
+  { id: "openai_compatible", label: "OpenAI-Compatible", recommendedModel: "default", requiresKey: true, privacy: "Sent to your custom endpoint." },
+];
+
 const THEME_OPTIONS: ReadonlyArray<{ value: ThemePreference; label: string }> = [
   { value: "light", label: "Light" },
   { value: "dark", label: "Dark" },
@@ -127,6 +141,12 @@ export function App() {
   const [outputLanguage, setOutputLanguage] = useState("auto");
   const [modelCatalog, setModelCatalog] = useState<ModelListResult | null>(null);
   const [sttMessage, setSttMessage] = useState<string | null>(null);
+  const [enhancementEnabled, setEnhancementEnabled] = useState(true);
+  const [primaryEnhProvider, setPrimaryEnhProvider] = useState("groq");
+  const [fallbackEnhProvider, setFallbackEnhProvider] = useState<string>("");
+  const [apiKeyDraft, setApiKeyDraft] = useState<Record<string, string>>({});
+  const [savedKeyFlags, setSavedKeyFlags] = useState<Record<string, boolean>>({});
+  const [aiMessage, setAiMessage] = useState<string | null>(null);
   const [activeOpId, setActiveOpId] = useState<string | null>(null);
   const [shortcutMessage, setShortcutMessage] = useState<string | null>(null);
   const [engineStatus, setEngineStatus] = useState<SupervisorStatus | null>(null);
@@ -151,9 +171,19 @@ export function App() {
       setTranscriptionProvider(snapshot.transcription_provider);
       setSpokenLanguage(snapshot.spoken_language);
       setOutputLanguage(snapshot.output_language);
+      setEnhancementEnabled(snapshot.enhancement_enabled);
+      setPrimaryEnhProvider(snapshot.primary_enhancement_provider);
+      setFallbackEnhProvider(snapshot.fallback_enhancement_provider ?? "");
       setActiveOpId(snapshot.active_operation_id);
       setEngineStatus(snapshot.engine);
       setEngineError(snapshot.engine.last_error);
+      const keyPairs = await Promise.all(
+        AI_PROVIDERS_UI.filter((p) => p.requiresKey).map(async (p) => [
+          p.id,
+          await desktopApi.hasProviderApiKey(p.id).catch(() => false),
+        ] as const),
+      );
+      setSavedKeyFlags(Object.fromEntries(keyPairs));
       if (snapshot.engine.state === "ready") {
         const [h, devRes, catalog] = await Promise.all([
           desktopApi.getEngineHealth(),
@@ -346,6 +376,54 @@ export function App() {
       await handleRefreshModels();
     } catch (err) {
       setSttMessage(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleSaveEnhancementPrefs = async (
+    nextEnabled = enhancementEnabled,
+    nextPrimary = primaryEnhProvider,
+    nextFallback = fallbackEnhProvider,
+  ) => {
+    setEnhancementEnabled(nextEnabled);
+    setPrimaryEnhProvider(nextPrimary);
+    setFallbackEnhProvider(nextFallback);
+    if (!inTauri) return;
+    try {
+      await desktopApi.setEnhancementPreferences(
+        nextEnabled,
+        nextPrimary,
+        nextFallback || null,
+      );
+    } catch (err) {
+      setAiMessage(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleSaveApiKey = async (providerId: string) => {
+    const val = (apiKeyDraft[providerId] ?? "").trim();
+    if (!val) return;
+    if (!inTauri) {
+      setAiMessage("API keys are stored only in OS Keychain / Credential Manager inside the desktop app.");
+      return;
+    }
+    try {
+      await desktopApi.setProviderApiKey(providerId, val);
+      setSavedKeyFlags((prev) => ({ ...prev, [providerId]: true }));
+      setApiKeyDraft((prev) => ({ ...prev, [providerId]: "" }));
+      setAiMessage(`Saved API key for '${providerId}' in OS secure storage.`);
+    } catch (err) {
+      setAiMessage(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleDeleteApiKey = async (providerId: string) => {
+    if (!inTauri) return;
+    try {
+      await desktopApi.deleteProviderApiKey(providerId);
+      setSavedKeyFlags((prev) => ({ ...prev, [providerId]: false }));
+      setAiMessage(`Removed API key for '${providerId}'.`);
+    } catch (err) {
+      setAiMessage(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -906,6 +984,182 @@ export function App() {
             </div>
           )}
 
+          {section === "ai-models" && (
+            <div className="space-y-5">
+              <section className="jy-card p-5 space-y-4">
+                <div>
+                  <h2 className="text-sm font-semibold">Primary & Explicit Fallback Provider</h2>
+                  <p className="text-xs text-[var(--jy-text-secondary)]">
+                    Fallback runs only if you explicitly choose one. API keys live strictly in OS secure storage.
+                  </p>
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2 text-xs">
+                  <label className="block space-y-1.5">
+                    <span className="font-medium text-[var(--jy-text-secondary)]">Primary provider</span>
+                    <select
+                      value={primaryEnhProvider}
+                      onChange={(e) =>
+                        void handleSaveEnhancementPrefs(enhancementEnabled, e.target.value, fallbackEnhProvider)
+                      }
+                      className="w-full rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] bg-[var(--jy-bg)] px-3 py-2 text-xs"
+                    >
+                      {AI_PROVIDERS_UI.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block space-y-1.5">
+                    <span className="font-medium text-[var(--jy-text-secondary)]">Explicit fallback</span>
+                    <select
+                      value={fallbackEnhProvider}
+                      onChange={(e) =>
+                        void handleSaveEnhancementPrefs(enhancementEnabled, primaryEnhProvider, e.target.value)
+                      }
+                      className="w-full rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] bg-[var(--jy-bg)] px-3 py-2 text-xs"
+                    >
+                      <option value="">None (never fallback silently)</option>
+                      {AI_PROVIDERS_UI.filter((p) => p.id !== primaryEnhProvider).map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              </section>
+
+              <section className="jy-card p-5 space-y-3">
+                <h2 className="text-sm font-semibold">Providers & Credentials (BYOK)</h2>
+                <ul className="divide-y divide-[var(--jy-border-subtle)] text-xs">
+                  {AI_PROVIDERS_UI.map((p) => {
+                    const hasKey = Boolean(savedKeyFlags[p.id]);
+                    return (
+                      <li key={p.id} className="py-3 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <span className="font-semibold">{p.label}</span>
+                            <span className="font-code text-[10px] text-[var(--jy-text-muted)] ml-2">
+                              {p.recommendedModel}
+                            </span>
+                            <p className="text-[11px] text-[var(--jy-text-secondary)]">{p.privacy}</p>
+                          </div>
+                          {p.requiresKey ? (
+                            <span
+                              className={`rounded-[var(--jy-radius-pill)] border px-2 py-0.5 text-[10px] ${
+                                hasKey
+                                  ? "border-[var(--jy-status-success)]/35 text-[var(--jy-status-success)]"
+                                  : "border-[var(--jy-border)] text-[var(--jy-text-muted)]"
+                              }`}
+                            >
+                              {hasKey ? "Key saved" : "No key"}
+                            </span>
+                          ) : (
+                            <span className="rounded-[var(--jy-radius-pill)] border border-[var(--jy-border)] px-2 py-0.5 text-[10px] text-[var(--jy-text-muted)]">
+                              Local
+                            </span>
+                          )}
+                        </div>
+                        {p.requiresKey ? (
+                          <div className="flex gap-2">
+                            <input
+                              type="password"
+                              autoComplete="off"
+                              placeholder={`Paste ${p.label} API key`}
+                              value={apiKeyDraft[p.id] ?? ""}
+                              onChange={(e) =>
+                                setApiKeyDraft((prev) => ({ ...prev, [p.id]: e.target.value }))
+                              }
+                              className="flex-1 rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] bg-[var(--jy-bg)] px-3 py-1.5 text-xs"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => void handleSaveApiKey(p.id)}
+                              className="rounded-[var(--jy-radius-sm)] bg-[var(--jy-text-primary)] text-[var(--jy-surface)] px-3 py-1.5 text-[11px] font-medium cursor-pointer"
+                            >
+                              Save
+                            </button>
+                            {hasKey ? (
+                              <button
+                                type="button"
+                                onClick={() => void handleDeleteApiKey(p.id)}
+                                className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-status-error)]/40 px-3 py-1.5 text-[11px] text-[var(--jy-status-error)] cursor-pointer"
+                              >
+                                Remove
+                              </button>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+                {aiMessage ? (
+                  <p className="text-xs text-[var(--jy-text-secondary)]">{aiMessage}</p>
+                ) : null}
+              </section>
+            </div>
+          )}
+
+          {section === "writing" && (
+            <div className="space-y-5">
+              <section className="jy-card p-5 flex items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-sm font-semibold">Enable AI Text Enhancement</h2>
+                  <p className="text-xs text-[var(--jy-text-secondary)]">
+                    When disabled, raw transcripts are inserted directly. Original text is always preserved on failure.
+                  </p>
+                </div>
+                <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={enhancementEnabled}
+                    onChange={(e) =>
+                      void handleSaveEnhancementPrefs(
+                        e.target.checked,
+                        primaryEnhProvider,
+                        fallbackEnhProvider,
+                      )
+                    }
+                    className="h-4 w-4 accent-[var(--jy-accent-dark)]"
+                  />
+                  <span>{enhancementEnabled ? "On" : "Off"}</span>
+                </label>
+              </section>
+
+              <section className="jy-card p-5 space-y-3">
+                <h2 className="text-sm font-semibold">Built-in Writing Modes</h2>
+                <p className="text-xs text-[var(--jy-text-secondary)]">
+                  Five fixed modes focused on meaning preservation — no fabricated facts or altered technical identifiers.
+                </p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {WRITING_MODE_OPTIONS.map((opt) => {
+                    const active = writingMode === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => void handleWritingModeChange(opt.value)}
+                        className={`rounded-[var(--jy-radius-sm)] border p-3 text-left cursor-pointer ${
+                          active
+                            ? "border-[var(--jy-accent-dark)] bg-[var(--jy-accent-soft)]"
+                            : "border-[var(--jy-border-subtle)] bg-[var(--jy-bg)]/50 hover:border-[var(--jy-border)]"
+                        }`}
+                      >
+                        <p className="text-xs font-semibold">{opt.label}</p>
+                        <p className="text-[11px] text-[var(--jy-text-secondary)] mt-0.5">
+                          {opt.summary}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            </div>
+          )}
+
           {section === "appearance" && (
             <section className="jy-card p-5 space-y-4">
               <div>
@@ -977,6 +1231,8 @@ export function App() {
             section !== "voice" &&
             section !== "shortcuts" &&
             section !== "transcription" &&
+            section !== "ai-models" &&
+            section !== "writing" &&
             section !== "appearance" &&
             section !== "about" && (
             <section className="jy-card p-5 space-y-3">
@@ -989,11 +1245,6 @@ export function App() {
               <p className="text-xs text-[var(--jy-text-secondary)]">
                 Controls are intentionally omitted here until their real native or Python backend is implemented. No placeholder buttons or mock data.
               </p>
-              {section === "ai-models" && (
-                <p className="font-code text-[11px] text-[var(--jy-text-secondary)] pt-1">
-                  Provider order: {ENHANCEMENT_PROVIDER_ORDER.join(" → ")}
-                </p>
-              )}
               {section === "applications" && (
                 <div className="flex flex-wrap gap-1.5 pt-1">
                   {DEFAULT_APP_WRITING_MODES.map(({ appName, mode }) => (

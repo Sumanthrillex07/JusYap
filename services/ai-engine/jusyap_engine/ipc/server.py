@@ -44,6 +44,12 @@ from jusyap_engine.ipc.protocol import (
     error_response,
     ok_response,
 )
+from jusyap_engine.enhancement import EnhancementRequest, WritingMode
+from jusyap_engine.enhancement.providers import (
+    enhance_with_explicit_fallback,
+    list_enhancement_provider_specs,
+    test_enhancement_provider,
+)
 from jusyap_engine.models.manager import ModelManager
 from jusyap_engine.providers.registry import list_transcription_providers
 from jusyap_engine.transcription import TranscriptionRequest
@@ -269,6 +275,8 @@ class EngineServer:
             return self._handle_model_delete(req)
         if method == RequestMethod.PROVIDER_TEST:
             return self._handle_provider_test(req)
+        if method == RequestMethod.ENHANCEMENT_ENHANCE:
+            return self._handle_enhancement_enhance(req)
 
         return error_response(
             req.id,
@@ -389,6 +397,7 @@ class EngineServer:
             self._stt.models_dir = Path(custom_dir)
         data = self._model_manager.list_models()
         data["providers"] = list_transcription_providers(self._stt)
+        data["enhancement_providers"] = list_enhancement_provider_specs()
         return ok_response(req.id, data)
 
     def _handle_model_download(self, req: RequestEnvelope) -> ResponseEnvelope:
@@ -499,12 +508,117 @@ class EngineServer:
                     else "whisper-cli binary not found on PATH.",
                 },
             )
+        if provider_id in ("groq", "openai", "gemini", "anthropic", "ollama", "openai_compatible"):
+            base_url = req.params.get("base_url")
+            model_id = req.params.get("model_id")
+            result = test_enhancement_provider(
+                provider_id,
+                api_key=key_str,
+                base_url=base_url if isinstance(base_url, str) and base_url else None,
+                model_id=model_id if isinstance(model_id, str) and model_id else None,
+            )
+            return ok_response(req.id, result)
         return error_response(
             req.id,
             ErrorCode.INVALID_PARAMS,
-            f"Unknown transcription provider '{provider_id}'",
+            f"Unknown provider '{provider_id}'",
             recoverable=True,
         )
+
+    def _handle_enhancement_enhance(self, req: RequestEnvelope) -> ResponseEnvelope:
+        op_id = req.params.get("operation_id")
+        transcript = req.params.get("transcript")
+        primary_provider = req.params.get("provider_id")
+        mode_raw = req.params.get("writing_mode", "smart")
+
+        if not all(isinstance(v, str) and v for v in (op_id, primary_provider)):
+            return error_response(
+                req.id,
+                ErrorCode.INVALID_PARAMS,
+                "enhancement.enhance requires non-empty string 'operation_id' and 'provider_id'",
+                recoverable=True,
+            )
+        if not isinstance(transcript, str):
+            return error_response(
+                req.id,
+                ErrorCode.INVALID_PARAMS,
+                "enhancement.enhance requires string 'transcript'",
+                recoverable=True,
+            )
+        try:
+            writing_mode = WritingMode(str(mode_raw))
+        except ValueError:
+            return error_response(
+                req.id,
+                ErrorCode.INVALID_PARAMS,
+                f"Unsupported writing_mode '{mode_raw}'",
+                recoverable=True,
+            )
+
+        if self._is_cancelled(op_id):
+            return error_response(req.id, ErrorCode.CANCELLED, "Operation cancelled.", recoverable=True)
+
+        primary_model = req.params.get("model_id")
+        primary_key = req.params.get("api_key")
+        primary_url = req.params.get("base_url")
+        fallback_provider = req.params.get("fallback_provider_id")
+        fallback_model = req.params.get("fallback_model_id")
+        fallback_key = req.params.get("fallback_api_key")
+        fallback_url = req.params.get("fallback_base_url")
+        output_lang = req.params.get("output_language")
+        app_name = req.params.get("app_name")
+
+        self.emit_event(
+            EventName.ENHANCEMENT_STARTED,
+            {
+                "operation_id": op_id,
+                "provider_id": primary_provider,
+                "model_id": primary_model or "recommended",
+                "writing_mode": writing_mode.value,
+            },
+            operation_id=op_id,
+        )
+
+        enh_req = EnhancementRequest(
+            operation_id=op_id,
+            transcript=transcript,
+            writing_mode=writing_mode,
+            output_language=output_lang if isinstance(output_lang, str) else None,
+            app_name=app_name if isinstance(app_name, str) else None,
+        )
+        try:
+            res = enhance_with_explicit_fallback(
+                enh_req,
+                primary_provider=primary_provider,
+                primary_model=primary_model if isinstance(primary_model, str) and primary_model else None,
+                primary_api_key=primary_key if isinstance(primary_key, str) else None,
+                primary_base_url=primary_url if isinstance(primary_url, str) and primary_url else None,
+                fallback_provider=fallback_provider if isinstance(fallback_provider, str) and fallback_provider else None,
+                fallback_model=fallback_model if isinstance(fallback_model, str) and fallback_model else None,
+                fallback_api_key=fallback_key if isinstance(fallback_key, str) else None,
+                fallback_base_url=fallback_url if isinstance(fallback_url, str) and fallback_url else None,
+            )
+        except Exception as exc:
+            # Always preserve original transcript in error details so text is never lost.
+            return error_response(
+                req.id,
+                ErrorCode.ENHANCEMENT_FAILED,
+                str(exc),
+                recoverable=True,
+                details={"original_text": transcript},
+            )
+
+        payload = {
+            "operation_id": op_id,
+            "original_text": res.original_text,
+            "enhanced_text": res.enhanced_text,
+            "provider_id": res.provider_id,
+            "model_id": res.model_id,
+            "writing_mode": res.writing_mode.value,
+            "used_fallback": res.used_fallback,
+        }
+        self.emit_event(EventName.ENHANCEMENT_COMPLETED, payload, operation_id=op_id)
+        return ok_response(req.id, payload)
 
     def _handle_recording_start(self, req: RequestEnvelope) -> ResponseEnvelope:
         op_id = req.params.get("operation_id")

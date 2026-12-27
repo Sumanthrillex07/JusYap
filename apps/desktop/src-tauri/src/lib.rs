@@ -8,6 +8,7 @@
 //! - Active application detection (`context` module, Phase 6)
 
 pub mod context;
+pub mod credentials;
 pub mod insertion;
 pub mod ipc;
 pub mod shortcuts;
@@ -214,11 +215,50 @@ fn test_transcription_provider(
     provider_id: String,
 ) -> Result<BTreeMap<String, serde_json::Value>, String> {
     let mut params = BTreeMap::new();
-    params.insert("provider_id".to_string(), serde_json::Value::String(provider_id));
+    params.insert("provider_id".to_string(), serde_json::Value::String(provider_id.clone()));
+    if let Some(key) = credentials::get_api_key(&provider_id) {
+        params.insert("api_key".to_string(), serde_json::Value::String(key));
+    }
     state
         .supervisor
         .request("provider.test", params, Duration::from_secs(15))
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_provider_api_key(provider_id: String, api_key: String) -> Result<bool, String> {
+    credentials::set_api_key(&provider_id, &api_key)?;
+    Ok(true)
+}
+
+#[tauri::command]
+fn has_provider_api_key(provider_id: String) -> bool {
+    credentials::has_api_key(&provider_id)
+}
+
+#[tauri::command]
+fn delete_provider_api_key(provider_id: String) -> Result<bool, String> {
+    credentials::delete_api_key(&provider_id)?;
+    Ok(true)
+}
+
+#[tauri::command]
+fn set_enhancement_preferences(
+    state: State<'_, AppState>,
+    enabled: bool,
+    primary_provider: String,
+    fallback_provider: Option<String>,
+) -> Result<(), String> {
+    if let Ok(mut e) = state.enhancement_enabled.lock() {
+        *e = enabled;
+    }
+    if let Ok(mut p) = state.primary_enhancement_provider.lock() {
+        *p = primary_provider;
+    }
+    if let Ok(mut f) = state.fallback_enhancement_provider.lock() {
+        *f = fallback_provider.filter(|s| !s.trim().is_empty());
+    }
+    Ok(())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -363,7 +403,11 @@ pub fn run() {
             download_model,
             cancel_model_download,
             delete_model,
-            test_transcription_provider
+            test_transcription_provider,
+            set_provider_api_key,
+            has_provider_api_key,
+            delete_provider_api_key,
+            set_enhancement_preferences
         ])
         .build(tauri::generate_context!())
         .expect("error while building JusYap desktop application");
