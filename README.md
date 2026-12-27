@@ -1,51 +1,95 @@
+<div align="center">
+
 # JusYap
 
-> **Speak naturally. Write effortlessly.** · [**Website**](https://jusyap.vercel.app) · [**Download v0.1.8**](https://github.com/Sumanthrillex07/JusYap/releases/latest)
+### Just yap. We'll handle the typing.
+
+A free, open-source, voice-first AI desktop app for **Windows x64** and **macOS Apple Silicon (ARM64)**.  
+Press a shortcut, speak naturally in any language, and watch clean, ready-to-send text appear right at your cursor — **no accounts, no subscriptions, and zero permanent audio storage.**
+
+[**Website**](https://jusyap.vercel.app) · [**Download v0.1.8**](https://github.com/Sumanthrillex07/JusYap/releases/tag/v0.1.8) · [**All Releases**](https://github.com/Sumanthrillex07/JusYap/releases) · [**Documentation**](docs/ARCHITECTURE.md)
 
 [![CI](https://github.com/Sumanthrillex07/JusYap/actions/workflows/ci.yml/badge.svg)](https://github.com/Sumanthrillex07/JusYap/actions/workflows/ci.yml)
 [![Release Build](https://github.com/Sumanthrillex07/JusYap/actions/workflows/release.yml/badge.svg)](https://github.com/Sumanthrillex07/JusYap/actions/workflows/release.yml)
-[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-82705E.svg)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/Sumanthrillex07/JusYap?color=7C5CE6)](https://github.com/Sumanthrillex07/JusYap/releases/latest)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-7C5CE6.svg)](LICENSE)
 
-**JusYap** is a free, open-source, voice-first AI desktop utility for **Windows x64** and **macOS Apple Silicon (ARM64)**. Press a global shortcut, speak naturally in any language, and watch polished text drop straight into whichever app your cursor is in — no accounts, no subscriptions, and zero permanent audio storage.
+</div>
 
 ---
 
-## Download
+## Download (`v0.1.8`)
 
-Grab the latest installers from [**GitHub Releases (`v0.1.8`)**](https://github.com/Sumanthrillex07/JusYap/releases/latest):
+Standalone installers — **no Python installation required.**
 
-| Platform | Installer | Notes |
+| Platform | Download | Notes |
 |---|---|---|
-| **Windows x64** | `JusYap_0.1.8_x64-setup.exe` *(NSIS)* · `JusYap_0.1.8_x64_en-US.msi` *(MSI)* | Standalone bundle — no Python required. Windows SmartScreen may warn on unsigned v0.1.x builds (*More info → Run anyway*). |
-| **macOS Apple Silicon (ARM64)** | `JusYap_0.1.8_aarch64.dmg` | Standalone bundle — unsigned v0.1.x builds require right-click → *Open* the first time, plus Microphone & Accessibility permissions. |
+| **Windows x64 (NSIS)** | [**`JusYap_0.1.8_x64-setup.exe`**](https://github.com/Sumanthrillex07/JusYap/releases/download/v0.1.8/JusYap_0.1.8_x64-setup.exe) | **Recommended.** Unsigned `v0.1.x` build — if SmartScreen warns, click **More info → Run anyway**. |
+| **Windows x64 (MSI)** | [**`JusYap_0.1.8_x64_en-US.msi`**](https://github.com/Sumanthrillex07/JusYap/releases/download/v0.1.8/JusYap_0.1.8_x64_en-US.msi) | Alternative enterprise/MSI installer for Windows 10/11 x64. |
+| **macOS Apple Silicon (ARM64)** | [**Release Build Artifacts**](https://github.com/Sumanthrillex07/JusYap/actions/workflows/release.yml) | Unsigned `v0.1.x` `.dmg` — right-click → **Open** on first launch, then grant **Microphone** & **Accessibility** permissions. |
+
+> **Linux** support is planned for a future release.
 
 ---
 
 ## Quick Start
 
 1. **Install & launch JusYap.**
-2. **Add an API key (BYOK):** Open **AI Models**, paste your **Groq** (default — ultra-fast) or **OpenAI** API key, and click **Save**. Keys are stored strictly in **Windows Credential Manager** / **macOS Keychain**.
-   - *Want offline mode instead?* In **Transcription**, select **Faster-Whisper (Local)** or **whisper.cpp** (local models are downloaded only with your explicit consent; dev/source installs support `faster-whisper`).
-3. **Pick your shortcut:** Open **Shortcuts** (default `Ctrl+Shift+Space` / `Cmd+Shift+Space`, with one-click presets like `Ctrl+Alt+Space` and `Ctrl+Shift+D` if a hotkey conflicts). Choose **Toggle-to-speak** or **Hold-to-speak**.
-4. **Dictate anywhere:** Focus Notepad, VS Code, Gmail, Slack, WhatsApp, or any text box → press your shortcut → speak → stop → your polished text appears right at your cursor.
+2. **Add your API key (BYOK):** Open **AI Models**, paste a **Groq** *(default — ultra-fast)* or **OpenAI** API key, and click **Save**.
+   - Keys are stored strictly in **Windows Credential Manager** / **macOS Keychain**.
+   - *Prefer offline transcription?* Switch **Transcription** to **Faster-Whisper (Local)** or **whisper.cpp** (local models are only downloaded with your explicit consent).
+3. **Choose your shortcuts** in **Shortcuts** *(both support conflict detection & one-click presets)*:
+   - **Dictate:** `Ctrl+Shift+Space` *(macOS: `Cmd+Shift+Space`)* — presets include `Ctrl+Alt+Space` & `Ctrl+Shift+D`. Supports **Toggle-to-speak** and **Hold-to-speak**.
+   - **Paste Last Transcript:** `Ctrl+Alt+V` *(macOS: `Cmd+Alt+V`)* — pastes your latest transcript at the current cursor from anywhere.
+4. **Start yapping:** Click inside Notepad, VS Code, Gmail, Slack, WhatsApp, or any browser text box → press your shortcut → speak → stop → clean text lands right at your cursor.
+
+---
+
+## Default Keyboard Shortcuts
+
+| Action | Windows | macOS | Configurable |
+|---|---|---|---|
+| Start / Stop Dictation | `Ctrl+Shift+Space` | `Cmd+Shift+Space` | Yes (**Shortcuts** → presets & custom) |
+| Paste Last Transcript | `Ctrl+Alt+V` | `Cmd+Alt+V` | Yes (**Shortcuts** → conflict checked) |
 
 ---
 
 ## Highlights
 
-- **Signature Soft Utility design** — warm cream Light mode, charcoal Dark mode, System preference, Plus Jakarta Sans & Instrument Serif typography.
-- **Real floating desktop widget** — frameless, always-on-top, non-focus-stealing window with 10 distinct states and a real RMS microphone waveform (zero fake animations).
-- **Cloud-first speed, local option** — defaults to **Groq Whisper** (`whisper-large-v3` for multilingual/auto-detect, `whisper-large-v3-turbo` for English) with `temperature=0`, in-memory silence trimming, and full UTF-8 support for Hindi, Telugu, English, emojis, and code-switching.
-- **6 AI enhancement providers (BYOK)** — **Groq → OpenAI → Google Gemini → Anthropic Claude → Ollama (Local) → OpenAI-Compatible**, with dynamic active-model discovery, explicit-only fallback, and automatic raw-transcript preservation if enhancement fails.
-- **5 safety-hardened writing modes** — `Standard`, `Smart`, `Professional`, `Developer` (preserves code identifiers/paths/CLI flags), and `Casual`.
-- **Context-aware app mapping** — automatically detects your foreground app and browser window title (`WhatsApp` → Casual, `Gmail` → Professional, `VS Code` → Developer, `Slack` → Casual, `Notion` → Smart, `Notepad` → Standard), fully editable.
-- **Resilient text insertion** — auto-insert via clipboard paste (restoring previous clipboard text when feasible), preview-first, or clipboard-only mode. Preserves text with a **Copy** button if insertion ever fails (e.g., elevated Windows UIPI windows).
-- **Privacy by default:**
-  - Memory-only audio capture — **zero audio files saved to disk**
-  - OS-native secure API key storage (never in SQLite, configs, logs, or frontend storage)
-  - Optional local SQLite history is **disabled by default**
-  - Analytics are **disabled by default** (opt-in only)
-  - No local HTTP server for IPC — pure `stdin`/`stdout` NDJSON
+- **Editorial Ivory & Soft Violet UI** — matches [jusyap.vercel.app](https://jusyap.vercel.app) (`#F8F7F2`, `#171717`, `#A78BFA`, `#7C5CE6`, `#D9CCFF`) with a complementary obsidian-violet **Dark mode** and **System** preference.
+- **Borderless, non-focus-stealing floating pill** — frameless always-on-top widget with 10 distinct states, real RMS microphone waveform, active-monitor positioning (`MonitorFromWindow`), `WS_EX_NOACTIVATE` (clicking Stop/Cancel never steals focus), zero Windows 11 ghost DWM borders, and automatic native hiding.
+- **High-accuracy, low-latency speech pipeline:**
+  - Exact anti-aliased **3:1 decimation (`48 kHz → 16 kHz`)** for crisp speech on Windows WASAPI mics
+  - DC-offset removal and gentle **quiet-mic normalization** without clipping or boosting silence
+  - Non-blocking audio level emission so stdout backpressure can never drop mic frames
+  - Pooled keep-alive HTTP connections (eliminates repeated TLS handshakes)
+  - Dead-air **Whisper hallucination filter** & repetition-loop suppression
+  - Defaults to **Groq Whisper** (`whisper-large-v3` for multilingual/auto-detect, `whisper-large-v3-turbo` for English) with `temperature=0`, UTF-8 support (Hindi, Telugu, English, emojis, code-switching), and proper `/audio/translations` model routing (`whisper-1` / `whisper-large-v3`).
+- **6 AI enhancement providers (BYOK)** — **Groq** (`openai/gpt-oss-20b` default w/ dynamic model discovery) → **OpenAI** → **Google Gemini** → **Anthropic Claude** → **Ollama (Local)** → **OpenAI-Compatible**, running at `temperature=0.0` with XML/preamble/quote cleanup and a runaway-rewrite guard.
+- **5 safety-hardened writing modes** — `Standard`, `Smart`, `Professional`, `Developer` *(preserves code identifiers, paths, flags, and APIs)*, and `Casual`.
+- **Context-aware app mapping** — detects your foreground app and browser window title (`WhatsApp` → Casual, `Gmail` → Professional, `VS Code` → Developer, `Slack` → Casual, `Notion` → Smart, `Notepad` → Standard); fully editable.
+- **Resilient cursor pasting** — per-operation saved target `HWND` restoration (`SW_RESTORE` + `BringWindowToTop` + `SetForegroundWindow`), UIPI elevation detection, modifier-release waiting with `Alt`/`Win` mask, scan-code `Ctrl+V` synthesis, `1.5s–2.2s` sequence-guarded clipboard restore, and honest `Copied · press Ctrl+V` / `Copied (Admin app) · Ctrl+V` fallback feedback.
+- **Recent Transcripts (Last 10) + System Tray** — last 10 final transcripts persisted locally in SQLite across restarts (saved *before* insertion so nothing is ever lost), accessible from the **Recent** tab (**Copy / Paste / Delete / Paste Latest / Clear All**), the tray **Recent Transcripts** submenu, and **`Ctrl+Alt+V`**.
+
+---
+
+## Privacy & Security by Default
+
+- **Memory-only audio** — microphone buffers live strictly in RAM, are zeroed on stop/cancel, and are **never saved to disk**.
+- **OS-native credential storage** — API keys live only in **Windows Credential Manager** / **macOS Keychain** (never in SQLite, configs, logs, or frontend storage).
+- **Local-first storage** — your last 10 final transcripts stay in local SQLite on your device; optional full **History** (`Basic` / `Advanced`) is **disabled by default**.
+- **No silent cloud fallback** — explicit-only provider fallback; raw transcript preserved if enhancement fails.
+- **No mandatory accounts, no telemetry** — analytics are **disabled by default** (opt-in only).
+- **No local HTTP server for IPC** — Rust and Python communicate strictly over `stdin`/`stdout` NDJSON (`stderr` logs only).
+
+---
+
+## Tips for Best Accuracy & Speed
+
+- **Set Spoken Language** explicitly (e.g. `en`) instead of `auto` when speaking one language — switches Groq to faster `whisper-large-v3-turbo` and avoids language drift on short clips.
+- **Pick `Standard` or `Developer`** when you want minimal rewriting and exact terms preserved; turn enhancement off when raw speed matters most.
+- **Avoid `Alt` conflicts** on classic menu-bar apps by switching the dictation shortcut to `Ctrl+Shift+D`.
+- **Elevated (Administrator) apps:** Windows UIPI blocks `SendInput` from standard apps into Admin windows — JusYap detects this automatically, keeps the transcript in your clipboard, and displays `Copied (Admin app) · Ctrl+V`.
 
 ---
 
@@ -53,20 +97,24 @@ Grab the latest installers from [**GitHub Releases (`v0.1.8`)**](https://github.
 
 ```mermaid
 flowchart LR
-    UI["React + TypeScript + Tailwind CSS"] <-->|Tauri commands & events| RS["Rust Shell (Tauri 2)"]
+    WEB["Marketing Site (apps/web · Vercel)"]
+    UI["Desktop UI & Floating Widget (React 19 + TS + Tailwind v4)"] <-->|Tauri commands & events| RS["Rust Shell (Tauri 2)"]
     RS <-->|NDJSON over stdin/stdout| PY["Bundled Python Sidecar"]
-    RS --> OS["Shortcuts · Tray · Keychain/Credential Manager · Active App · Insertion · SQLite"]
-    PY --> AUD["In-Memory Audio Capture (WASAPI / CoreAudio)"]
+    RS --> OS["Global Shortcuts · Tray · Keychain/Credential Manager · Active App · Win32 Insertion · SQLite"]
+    PY --> AUD["In-Memory Audio (WASAPI / CoreAudio · Anti-Aliased 48k→16k)"]
     PY --> STT["Transcription (Groq Whisper · OpenAI · Faster-Whisper · whisper.cpp)"]
     PY --> LLM["AI Enhancement (Groq · OpenAI · Gemini · Anthropic · Ollama · Compatible)"]
 ```
 
 ```text
-jusyap/
-├── apps/desktop/                 # Tauri 2 + React 19 + TypeScript + Tailwind v4
-│   ├── src/                      # Settings UI, Onboarding, Floating Widget, tests
-│   └── src-tauri/                # Rust IPC supervisor, shortcuts, tray, context, insertion, SQLite, keyring
-├── services/ai-engine/           # Python audio capture, STT, LLM enhancement, stdio NDJSON server
+JusYap/
+├── apps/
+│   ├── desktop/                  # Tauri 2 + React 19 + TypeScript + Tailwind v4 (see apps/desktop/README.md)
+│   │   ├── src/                  # 11-section Settings UI, Onboarding, Floating Widget, tests
+│   │   └── src-tauri/            # Rust IPC supervisor, shortcuts, tray, context, insertion, SQLite, keyring
+│   └── web/                      # Editorial marketing website deployed to jusyap.vercel.app (see apps/web/README.md)
+├── services/
+│   └── ai-engine/                # Python audio, STT, LLM enhancement, stdio NDJSON server (see services/ai-engine/README.md)
 ├── shared/                       # JSON Schema Draft 2020-12 IPC specs, TS contracts, design tokens
 ├── docs/                         # Architecture, IPC, providers, security, build, testing
 ├── scripts/                      # Sidecar builders (PowerShell & bash), schema validator, env check
@@ -83,20 +131,23 @@ jusyap/
 - **Rust (`rustup`)** — Windows: VS C++ Build Tools + Windows SDK; macOS: Xcode Command Line Tools
 
 ```bash
-# 1. Validate IPC schemas & run Python tests
+# 1. Validate IPC schemas & run Python tests (incl. real stdio subprocess E2E)
 python scripts/validate_schemas.py
 cd services/ai-engine && python -m pytest && cd ../..
 
-# 2. Install frontend dependencies, build, and test
-cd apps/desktop && npm ci && npm run build && npm test && cd ../..
+# 2. Install desktop frontend dependencies, test, and build
+cd apps/desktop && npm ci && npm test -- --run && npm run build && cd ../..
 
-# 3. Run native Rust tests
+# 3. Build marketing site
+cd apps/web && npm ci && npm run build && cd ../..
+
+# 4. Run native Rust tests (incl. SQLite persistence & sidecar resolution)
 cd apps/desktop/src-tauri && cargo test && cd ../../..
 
-# 4. Run live desktop app (dev mode)
+# 5. Run live desktop app in dev mode
 cd apps/desktop && npm run tauri dev
 
-# 5. Package standalone sidecar + installer
+# 6. Build standalone sidecar + installers
 pwsh scripts/build_sidecar.ps1        # Windows x64
 # bash scripts/build_sidecar.sh       # macOS ARM64
 cd apps/desktop && npm run tauri build -- --config src-tauri/tauri.bundle.conf.json
@@ -108,34 +159,36 @@ See [Development Guide](docs/DEVELOPMENT.md) and [Build & Release](docs/BUILD_AN
 
 ## Documentation
 
-- [Architecture](docs/ARCHITECTURE.md)
-- [Development Guide](docs/DEVELOPMENT.md)
-- [IPC Protocol](docs/IPC_PROTOCOL.md)
-- [Audio Engine](docs/AUDIO_ENGINE.md)
-- [Transcription Providers](docs/TRANSCRIPTION_PROVIDERS.md)
-- [AI Providers](docs/AI_PROVIDERS.md)
-- [Security & Privacy](docs/SECURITY_AND_PRIVACY.md)
-- [Build & Release](docs/BUILD_AND_RELEASE.md)
-- [Testing & Real-Device Checklist](docs/TESTING.md)
+| Doc | Contents |
+|---|---|
+| [Architecture](docs/ARCHITECTURE.md) | Monorepo layout, process boundaries, lifecycle |
+| [Development Guide](docs/DEVELOPMENT.md) | Local setup for Windows & macOS |
+| [IPC Protocol](docs/IPC_PROTOCOL.md) | NDJSON `stdin`/`stdout` message schemas (`v1.0.0`) |
+| [Audio Engine](docs/AUDIO_ENGINE.md) | Capture, resampling, silence trimming, limits |
+| [Transcription Providers](docs/TRANSCRIPTION_PROVIDERS.md) | Cloud & local STT setup and extension guide |
+| [AI Providers](docs/AI_PROVIDERS.md) | 6 enhancement providers, modes, safety rules |
+| [Security & Privacy](docs/SECURITY_AND_PRIVACY.md) | Threat model, key storage, retention invariants |
+| [Build & Release](docs/BUILD_AND_RELEASE.md) | Packaging, signing, notarization, channels |
+| [Testing](docs/TESTING.md) | Unit, integration, E2E, and real-device checklist |
 
 ---
 
-## Roadmap & Status
+## Release Status
 
-- [x] **Phase 0:** Monorepo, Apache 2.0 `LICENSE`, IPC v1.0.0 schemas, Soft Utility design tokens, CI
+- [x] **Phase 0:** Monorepo, Apache 2.0 `LICENSE`, IPC `v1.0.0` schemas, design tokens, CI
 - [x] **Phase 1:** Rust stdio IPC supervisor, PyInstaller sidecar, system tray, Settings shell
-- [x] **Phase 2:** Global shortcuts (`toggle`/`hold`), real in-memory capture w/ 48k→16k resampling, `faster-whisper`, clipboard-paste insertion
-- [x] **Phase 3:** Cloud Whisper (`groq_whisper`, `openai_whisper`), `whisper_cpp`, independent spoken/output languages, consent-gated model manager
-- [x] **Phase 4:** 6 AI enhancement providers, meaning-preservation prompts, OS keychain BYOK storage, explicit-only fallback
-- [x] **Phase 5:** Signature floating desktop widget (`widget.html`), 10 states, real RMS waveform, multi-monitor positioning
-- [x] **Phase 6:** Native `ApplicationContextProvider` (Windows Win32 + macOS `osascript`), browser title matching, editable app-to-mode mappings
-- [x] **Phase 7:** Complete 10-section Settings UI, 10-screen Onboarding, local SQLite history (off by default)
-- [x] **Phase 8:** Cross-platform CI & Release installers (Windows x64 `.exe`/`.msi` + macOS ARM64 `.dmg`), UTF-8 multilingual stdio, cloud-default `v0.1.8`
+- [x] **Phase 2:** Global shortcuts (`toggle`/`hold`), real in-memory capture, `faster-whisper`, clipboard-paste insertion
+- [x] **Phase 3:** Cloud Whisper (`groq_whisper`, `openai_whisper`), `whisper_cpp`, spoken/output languages, consent-gated model manager
+- [x] **Phase 4:** 6 AI enhancement providers, meaning-preservation prompts, OS keychain BYOK, explicit-only fallback
+- [x] **Phase 5:** Signature floating widget (`widget.html`), 10 states, real RMS waveform, multi-monitor, zero DWM ghost border
+- [x] **Phase 6:** Native `ApplicationContextProvider`, browser title matching, editable app-to-mode mappings, hardened Win32 cursor insertion
+- [x] **Phase 7:** 11-section Settings UI (incl. **Recent**), 10-screen Onboarding, SQLite recent-10 + optional History
+- [x] **Phase 8:** Public **`v0.1.8`** release — Windows x64 `.exe`/`.msi`, macOS ARM64 CI `.dmg`, live marketing site ([jusyap.vercel.app](https://jusyap.vercel.app)), UTF-8 multilingual stdio, **`Ctrl+Alt+V`** paste-last shortcut
 
 ---
 
 ## Contributing & License
 
-Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
+Contributions, bug reports, and ideas are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Licensed under the **Apache License 2.0** — see [LICENSE](LICENSE). OpenAI Whisper model weights, `faster-whisper`, and `whisper.cpp` are MIT-licensed; verify third-party model licenses before redistributing weights.
