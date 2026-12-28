@@ -39,7 +39,7 @@ export function FaqAccordion() {
                   transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
                   className="overflow-hidden"
                 >
-                  <p className="pb-6 pr-12 text-base leading-relaxed text-[#666660] max-w-2xl">
+                  <p className="pb-6 pr-0 sm:pr-12 text-base leading-relaxed text-[#666660] max-w-2xl">
                     {item.a}
                   </p>
                 </motion.div>

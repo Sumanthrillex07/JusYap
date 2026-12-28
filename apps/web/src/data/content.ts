@@ -152,7 +152,7 @@ export const FEATURES: ReadonlyArray<{
     title: "Talk naturally",
     description:
       "No robotic dictation. Ramble, pause, switch between English, Hindi, or Telugu mid-thought — JusYap keeps up.",
-    span: "md:col-span-2",
+    span: "sm:col-span-2 lg:col-span-2",
   },
   {
     title: "Select & transform",
@@ -180,7 +180,7 @@ export const FEATURES: ReadonlyArray<{
     title: "Your voice stays yours",
     description:
       "Audio lives in memory only and is never saved to disk. Transformed text is never logged to history. No mandatory account, no subscription, and you control your own AI key.",
-    span: "md:col-span-3",
+    span: "sm:col-span-2 lg:col-span-3",
   },
 ];
 

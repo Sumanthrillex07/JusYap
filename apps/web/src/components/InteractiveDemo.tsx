@@ -71,13 +71,13 @@ export function InteractiveDemo() {
         : preset.spoken;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 min-w-0">
       {/* Mode selector tabs */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div
           role="tablist"
           aria-label="Choose a writing tone"
-          className="inline-flex flex-wrap gap-2"
+          className="flex flex-wrap gap-2"
         >
           {DEMO_PRESETS.map((p) => {
             const active = p.id === selectedId;
@@ -88,7 +88,7 @@ export function InteractiveDemo() {
                 type="button"
                 aria-selected={active}
                 onClick={() => handleSelect(p.id)}
-                className={`rounded-full px-4 py-2 text-sm font-medium transition-colors cursor-pointer ${
+                className={`rounded-full px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-medium transition-colors cursor-pointer ${
                   active
                     ? "bg-[#171717] text-[#F8F7F2]"
                     : "bg-[#FFFFFF] text-[#666660] border border-[#E4E1D7] hover:text-[#171717] hover:border-[#171717]/30"
@@ -112,9 +112,9 @@ export function InteractiveDemo() {
       {/* Product window */}
       <div className="rounded-[24px] border border-[#E4E1D7] bg-[#FFFFFF] shadow-[0_24px_60px_-30px_rgba(23,23,23,0.16)] overflow-hidden">
         {/* Top bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EFECE4] bg-[#F8F7F2]/80 px-6 py-4">
-          <div className="flex items-center gap-3">
-            <span className="inline-flex items-center gap-1.5" aria-hidden="true">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EFECE4] bg-[#F8F7F2]/80 px-4 sm:px-6 py-3.5 sm:py-4">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="inline-flex shrink-0 items-center gap-1.5" aria-hidden="true">
               <span className="h-2.5 w-2.5 rounded-full bg-[#DDD9CE]" />
               <span className="h-2.5 w-2.5 rounded-full bg-[#DDD9CE]" />
               <span className="h-2.5 w-2.5 rounded-full bg-[#DDD9CE]" />
@@ -148,8 +148,8 @@ export function InteractiveDemo() {
         {/* Two-column spoken -> output */}
         <div className="grid md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-[#EFECE4]">
           {/* Left: You speak */}
-          <div className="p-7 md:p-9 space-y-5 bg-[#FDFCF8]">
-            <div className="flex items-center justify-between">
+          <div className="min-w-0 p-5 sm:p-7 md:p-9 space-y-5 bg-[#FDFCF8]">
+            <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-[#858585]">
                 <Mic className="h-3.5 w-3.5 text-[#7C5CE6]" />
                 You say
@@ -162,7 +162,7 @@ export function InteractiveDemo() {
               />
             </div>
 
-            <p className="text-lg md:text-[21px] leading-relaxed text-[#555550] min-h-[96px]">
+            <p className="text-base sm:text-lg md:text-[21px] leading-relaxed text-[#555550] min-h-[88px] sm:min-h-[96px] break-words">
               “{visibleSpoken || "…"}”
               {stage === "listening" ? (
                 <span className="inline-block w-[2px] h-5 bg-[#A78BFA] ml-1 align-middle animate-pulse" />
@@ -175,9 +175,9 @@ export function InteractiveDemo() {
           </div>
 
           {/* Right: JusYap writes */}
-          <div className="p-7 md:p-9 space-y-5 bg-[#FFFFFF] flex flex-col justify-between">
+          <div className="min-w-0 p-5 sm:p-7 md:p-9 space-y-5 bg-[#FFFFFF] flex flex-col justify-between">
             <div className="space-y-5">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-[#7C5CE6]">
                   <span className="h-2 w-2 rounded-full bg-[#A78BFA]" />
                   JusYap writes
