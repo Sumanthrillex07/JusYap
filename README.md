@@ -7,7 +7,7 @@
 A free, open-source, voice-first AI desktop app for **Windows x64** *(macOS and Linux coming in a future release)*.  
 Press a shortcut, speak naturally in any language, and watch clean, ready-to-send text appear right at your cursor — **no accounts, no subscriptions, and zero permanent audio storage.**
 
-[**Website**](https://jusyap.vercel.app) · [**Download v0.1.13**](https://github.com/Sumanthrillex07/JusYap/releases/tag/v0.1.13) · [**All Releases**](https://github.com/Sumanthrillex07/JusYap/releases) · [**Documentation**](docs/ARCHITECTURE.md)
+[**Website**](https://jusyap.vercel.app) · [**Download v0.1.14**](https://github.com/Sumanthrillex07/JusYap/releases/tag/v0.1.14) · [**All Releases**](https://github.com/Sumanthrillex07/JusYap/releases) · [**Documentation**](docs/ARCHITECTURE.md)
 
 [![CI](https://github.com/Sumanthrillex07/JusYap/actions/workflows/ci.yml/badge.svg)](https://github.com/Sumanthrillex07/JusYap/actions/workflows/ci.yml)
 [![Release Build](https://github.com/Sumanthrillex07/JusYap/actions/workflows/release.yml/badge.svg)](https://github.com/Sumanthrillex07/JusYap/actions/workflows/release.yml)
@@ -18,14 +18,14 @@ Press a shortcut, speak naturally in any language, and watch clean, ready-to-sen
 
 ---
 
-## Download (`v0.1.13`)
+## Download (`v0.1.14`)
 
 Standalone installers — **no Python installation required.**
 
 | Platform | Download | Notes |
 |---|---|---|
-| **Windows x64 (NSIS)** | [**`JusYap_0.1.13_x64-setup.exe`**](https://github.com/Sumanthrillex07/JusYap/releases/download/v0.1.13/JusYap_0.1.13_x64-setup.exe) | **Recommended.** Unsigned `v0.1.x` build — if SmartScreen warns, click **More info → Run anyway**. |
-| **Windows x64 (MSI)** | [**`JusYap_0.1.13_x64_en-US.msi`**](https://github.com/Sumanthrillex07/JusYap/releases/download/v0.1.13/JusYap_0.1.13_x64_en-US.msi) | Alternative enterprise/MSI installer for Windows 10/11 x64. |
+| **Windows x64 (NSIS)** | [**`JusYap_0.1.14_x64-setup.exe`**](https://github.com/Sumanthrillex07/JusYap/releases/download/v0.1.14/JusYap_0.1.14_x64-setup.exe) | **Recommended.** Unsigned `v0.1.x` build — if SmartScreen warns, click **More info → Run anyway**. |
+| **Windows x64 (MSI)** | [**`JusYap_0.1.14_x64_en-US.msi`**](https://github.com/Sumanthrillex07/JusYap/releases/download/v0.1.14/JusYap_0.1.14_x64_en-US.msi) | Alternative enterprise/MSI installer for Windows 10/11 x64. |
 
 > **macOS** and **Linux** support are planned for a future release.
 
@@ -184,7 +184,7 @@ See [Development Guide](docs/DEVELOPMENT.md) and [Build & Release](docs/BUILD_AN
 - [x] **Phase 5:** Signature floating widget (`widget.html`), 10 states, real RMS waveform, multi-monitor, zero DWM ghost border
 - [x] **Phase 6:** Native `ApplicationContextProvider`, browser title matching, editable app-to-mode mappings, hardened Win32 cursor insertion
 - [x] **Phase 7:** 11-section Settings UI (incl. **Recent**), 10-screen Onboarding, SQLite recent-10 + optional History
-- [x] **Phase 8:** Public **`v0.1.13`** release — Windows x64 `.exe`/`.msi`, live marketing site ([jusyap.vercel.app](https://jusyap.vercel.app)), hardened cross-laptop pill rendering/DPI/auto-dismiss, unified Writing Mode setting, reliable `VK_LCONTROL` + focus-restored paste, Personal Dictionary, and Voice-Powered Text Transformation (`Ctrl+Alt+T`)
+- [x] **Phase 8:** Public **`v0.1.14`** release — Windows x64 `.exe`/`.msi`, live marketing site ([jusyap.vercel.app](https://jusyap.vercel.app)), single-instance tray focus, live engine state sync, SQLite WAL + resilient Recent Transcripts, hardened cross-laptop pill DPI/auto-dismiss, unified Writing Mode setting, reliable `VK_LCONTROL` paste, Personal Dictionary, and Voice-Powered Text Transformation (`Ctrl+Alt+T`)
 - [ ] **Future:** macOS and Linux support
 
 ---
