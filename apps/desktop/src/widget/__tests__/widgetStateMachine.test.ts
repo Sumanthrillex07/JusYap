@@ -112,4 +112,43 @@ describe("widgetStateMachine", () => {
     ).next;
     expect(reduceWidgetState(successState, { type: "timeout" }, 8).next).toBe(successState);
   });
+
+  it("auto-dismisses Ready to copy and insertion failures, and handles Copy and Dismiss cleanly", () => {
+    const active = reduceWidgetState(
+      createInitialWidgetState(8),
+      { type: "ipc", event: "recording.started", operationId: "op-5", payload: { writing_mode: "smart" } },
+      8,
+    ).next;
+
+    const previewStep = reduceWidgetState(
+      active,
+      { type: "insertion_preview", operationId: "op-5", payload: { text: "Draft note" } },
+      8,
+    );
+    expect(previewStep.next.state).toBe("error");
+    expect(previewStep.next.isPreview).toBe(true);
+    expect(previewStep.next.errorMessage).toBe("Ready to copy");
+    expect(previewStep.next.preservedText).toBe("Draft note");
+    expect(previewStep.scheduleHideMs).toBe(12_000);
+
+    const copiedStep = reduceWidgetState(previewStep.next, { type: "copied" }, 8);
+    expect(copiedStep.next.state).toBe("success");
+    expect(copiedStep.next.successMessage).toBe("Copied");
+    expect(copiedStep.next.preservedText).toBeUndefined();
+    expect(copiedStep.scheduleHideMs).toBe(950);
+
+    const failStep = reduceWidgetState(
+      active,
+      { type: "insertion_result", operationId: "op-5", payload: { ok: false, error: "Blocked", text: "Keep me" } },
+      8,
+    );
+    expect(failStep.next.isPreview).toBe(false);
+    expect(failStep.scheduleHideMs).toBe(12_000);
+
+    const dismissStep = reduceWidgetState(failStep.next, { type: "dismiss" }, 8);
+    expect(dismissStep.next.state).toBe("hidden");
+    expect(dismissStep.next.activeOpId).toBeNull();
+    expect(dismissStep.next.preservedText).toBeUndefined();
+    expect(dismissStep.clearTimers).toBe(true);
+  });
 });

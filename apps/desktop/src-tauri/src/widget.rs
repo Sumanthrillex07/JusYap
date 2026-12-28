@@ -60,6 +60,61 @@ pub fn dimensions_for(size: WidgetSize) -> (f64, f64) {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WorkArea {
+    pub left: i32,
+    pub top: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+/// Pure physical-pixel placement and clamping for the floating widget.
+/// Always uses the *target* monitor's DPI scale factor and clamps inside `work_area`
+/// so mixed-DPI laptops, high-scaling displays (125%–200%), and tiny screens never
+/// clip the pill or push it behind the taskbar.
+pub fn compute_widget_rect(
+    work_area: WorkArea,
+    raw_scale: f64,
+    size: WidgetSize,
+    position: WidgetPosition,
+) -> (i32, i32, i32, i32) {
+    let scale = if raw_scale.is_finite() && raw_scale > 0.0 {
+        raw_scale.clamp(0.75, 4.0)
+    } else {
+        1.0
+    };
+    let (w, h) = dimensions_for(size);
+    let margin_x = (24.0 * scale).round() as i32;
+    let margin_y = (28.0 * scale).round() as i32;
+
+    let safe_w = work_area.width.max(1);
+    let safe_h = work_area.height.max(1);
+    let pw = ((w * scale).round() as i32).clamp(1, safe_w);
+    let ph = ((h * scale).round() as i32).clamp(1, safe_h);
+
+    let raw_x = match position {
+        WidgetPosition::BottomCenter | WidgetPosition::TopCenter => {
+            work_area.left + (safe_w - pw) / 2
+        }
+        WidgetPosition::BottomRight | WidgetPosition::TopRight => {
+            work_area.left + safe_w - pw - margin_x
+        }
+    };
+    let raw_y = match position {
+        WidgetPosition::BottomCenter | WidgetPosition::BottomRight => {
+            work_area.top + safe_h - ph - margin_y
+        }
+        WidgetPosition::TopCenter | WidgetPosition::TopRight => work_area.top + margin_y,
+    };
+
+    let min_x = work_area.left;
+    let max_x = work_area.left + (safe_w - pw);
+    let min_y = work_area.top;
+    let max_y = work_area.top + (safe_h - ph);
+
+    (raw_x.clamp(min_x, max_x), raw_y.clamp(min_y, max_y), pw, ph)
+}
+
 #[cfg(target_os = "windows")]
 fn disable_window_border_and_shadow(hwnd: windows_sys::Win32::Foundation::HWND) {
     use windows_sys::Win32::Graphics::Dwm::{
@@ -99,9 +154,7 @@ fn ensure_no_activate_style(hwnd: windows_sys::Win32::Foundation::HWND) {
 }
 
 #[cfg(target_os = "windows")]
-fn active_monitor_work_area(
-    preferred_hwnd: Option<isize>,
-) -> Option<(i32, i32, i32, i32, f64)> {
+fn active_monitor_work_area(preferred_hwnd: Option<isize>) -> Option<WorkArea> {
     use windows_sys::Win32::Graphics::Gdi::{
         GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
     };
@@ -132,7 +185,31 @@ fn active_monitor_work_area(
     if width <= 0 || height <= 0 {
         return None;
     }
-    Some((left, top, width, height, 1.0))
+    Some(WorkArea {
+        left,
+        top,
+        width,
+        height,
+    })
+}
+
+/// Resolve the actual DPI scale factor for the monitor containing `area` rather than
+/// relying on the hidden widget window's stale monitor scale factor.
+fn scale_factor_for_work_area(app: &AppHandle, area: WorkArea, fallback: f64) -> f64 {
+    let cx = area.left + area.width / 2;
+    let cy = area.top + area.height / 2;
+    if let Ok(monitors) = app.available_monitors() {
+        for m in monitors {
+            let pos = m.position();
+            let sz = m.size();
+            let right = pos.x.saturating_add(sz.width as i32);
+            let bottom = pos.y.saturating_add(sz.height as i32);
+            if cx >= pos.x && cx < right && cy >= pos.y && cy < bottom {
+                return m.scale_factor();
+            }
+        }
+    }
+    fallback
 }
 
 /// Position and show the floating widget on the active monitor without ever stealing focus
@@ -146,9 +223,12 @@ pub fn show_and_position_widget_for(
         return;
     };
 
+    // Invalidate any pending safety-hide timer from an earlier operation.
+    if let Some(state) = app.try_state::<crate::state::AppState>() {
+        state.bump_widget_seq();
+    }
+
     let (w, h) = dimensions_for(prefs.size);
-    let margin_x = 24.0;
-    let margin_y = 28.0;
 
     #[cfg(target_os = "windows")]
     {
@@ -163,23 +243,14 @@ pub fn show_and_position_widget_for(
             ensure_no_activate_style(hwnd);
             disable_window_border_and_shadow(hwnd);
 
-            let scale = win.scale_factor().unwrap_or(1.0);
-            let pw = (w * scale).round() as i32;
-            let ph = (h * scale).round() as i32;
-            let mx = (margin_x * scale).round() as i32;
-            let my = (margin_y * scale).round() as i32;
-
-            let (px, py) = if let Some((left, top, width, height, _)) =
-                active_monitor_work_area(preferred_hwnd)
-            {
-                match prefs.position {
-                    WidgetPosition::BottomCenter => (left + (width - pw) / 2, top + height - ph - my),
-                    WidgetPosition::TopCenter => (left + (width - pw) / 2, top + my),
-                    WidgetPosition::BottomRight => (left + width - pw - mx, top + height - ph - my),
-                    WidgetPosition::TopRight => (left + width - pw - mx, top + my),
-                }
+            let fallback_scale = win.scale_factor().unwrap_or(1.0);
+            let (px, py, pw, ph) = if let Some(area) = active_monitor_work_area(preferred_hwnd) {
+                let target_scale = scale_factor_for_work_area(app, area, fallback_scale);
+                compute_widget_rect(area, target_scale, prefs.size, prefs.position)
             } else {
-                (400, 600)
+                let pw = (w * fallback_scale).round() as i32;
+                let ph = (h * fallback_scale).round() as i32;
+                (400, 600, pw, ph)
             };
 
             unsafe {
@@ -202,18 +273,14 @@ pub fn show_and_position_widget_for(
     let _ = win.set_size(LogicalSize::new(w, h));
     if let Ok(Some(monitor)) = win.current_monitor().or_else(|_| win.primary_monitor()) {
         let scale = monitor.scale_factor();
-        let mon_pos = monitor.position();
-        let mon_size = monitor.size();
-        let mon_w = mon_size.width as f64 / scale;
-        let mon_h = mon_size.height as f64 / scale;
-        let (lx, ly) = match prefs.position {
-            WidgetPosition::BottomCenter => ((mon_w - w) / 2.0, mon_h - h - margin_y),
-            WidgetPosition::TopCenter => ((mon_w - w) / 2.0, margin_y),
-            WidgetPosition::BottomRight => (mon_w - w - margin_x, mon_h - h - margin_y),
-            WidgetPosition::TopRight => (mon_w - w - margin_x, margin_y),
+        let wa = monitor.work_area();
+        let area = WorkArea {
+            left: wa.position.x,
+            top: wa.position.y,
+            width: wa.size.width as i32,
+            height: wa.size.height as i32,
         };
-        let px = mon_pos.x + (lx * scale).round() as i32;
-        let py = mon_pos.y + (ly * scale).round() as i32;
+        let (px, py, _, _) = compute_widget_rect(area, scale, prefs.size, prefs.position);
         let _ = win.set_position(PhysicalPosition::new(px, py));
     } else {
         let _ = win.set_position(LogicalPosition::new(400.0, 600.0));
@@ -254,20 +321,104 @@ pub fn hide_widget(app: &AppHandle) {
 }
 
 /// Schedule a Rust-side safety hide so the native floating window can never stay stuck
-/// on screen if WebView2 throttles JS timers after completion or cancellation.
+/// on screen if WebView2 throttles JS timers after completion, error, preview, or cancel.
+/// Guarded by `widget_seq` so an older timer can never dismiss a newer recording.
 pub fn schedule_hide_widget(app: AppHandle, delay_ms: u64) {
+    let expected_seq = app
+        .try_state::<crate::state::AppState>()
+        .map(|s| s.current_widget_seq())
+        .unwrap_or(0);
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(delay_ms));
-        let still_active = app
-            .try_state::<crate::state::AppState>()
-            .and_then(|s| s.active_operation_id.lock().ok().map(|v| v.is_some()))
-            .unwrap_or(false);
-        if still_active {
-            return;
+        if let Some(state) = app.try_state::<crate::state::AppState>() {
+            if state.current_widget_seq() != expected_seq {
+                return;
+            }
+            let still_active = state
+                .active_operation_id
+                .lock()
+                .ok()
+                .map(|v| v.is_some())
+                .unwrap_or(false);
+            if still_active {
+                return;
+            }
         }
         let handle = app.clone();
         let _ = app.run_on_main_thread(move || {
+            if let Some(state) = handle.try_state::<crate::state::AppState>() {
+                if state.current_widget_seq() != expected_seq {
+                    return;
+                }
+            }
             hide_widget(&handle);
         });
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compute_rect_centers_and_scales_across_laptop_dpis() {
+        let fhd = WorkArea {
+            left: 0,
+            top: 0,
+            width: 1920,
+            height: 1032,
+        };
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            let (x, y, pw, ph) =
+                compute_widget_rect(fhd, scale, WidgetSize::Normal, WidgetPosition::BottomCenter);
+            assert_eq!(pw, (340.0 * scale).round() as i32);
+            assert_eq!(ph, (76.0 * scale).round() as i32);
+            assert!(x >= fhd.left && x + pw <= fhd.left + fhd.width);
+            assert!(y >= fhd.top && y + ph <= fhd.top + fhd.height);
+            // Must remain centered within 1px rounding tolerance.
+            assert!(((x + pw / 2) - (fhd.left + fhd.width / 2)).abs() <= 1);
+        }
+    }
+
+    #[test]
+    fn compute_rect_clamps_on_tiny_screens_and_invalid_scale() {
+        let tiny = WorkArea {
+            left: 0,
+            top: 0,
+            width: 640,
+            height: 480,
+        };
+        let (x, y, pw, ph) =
+            compute_widget_rect(tiny, 3.0, WidgetSize::Large, WidgetPosition::BottomRight);
+        assert!(pw <= tiny.width);
+        assert!(ph <= tiny.height);
+        assert!(x >= 0 && x + pw <= tiny.width);
+        assert!(y >= 0 && y + ph <= tiny.height);
+
+        let (nx, ny, npw, nph) =
+            compute_widget_rect(tiny, f64::NAN, WidgetSize::Compact, WidgetPosition::TopCenter);
+        assert_eq!(npw, 280);
+        assert_eq!(nph, 62);
+        assert!(nx >= 0 && ny >= 0);
+    }
+
+    #[test]
+    fn compute_rect_handles_negative_coordinate_secondary_monitors() {
+        let left_monitor = WorkArea {
+            left: -1920,
+            top: -120,
+            width: 1920,
+            height: 1040,
+        };
+        for pos in [
+            WidgetPosition::BottomCenter,
+            WidgetPosition::TopCenter,
+            WidgetPosition::BottomRight,
+            WidgetPosition::TopRight,
+        ] {
+            let (x, y, pw, ph) = compute_widget_rect(left_monitor, 1.5, WidgetSize::Normal, pos);
+            assert!(x >= left_monitor.left && x + pw <= left_monitor.left + left_monitor.width);
+            assert!(y >= left_monitor.top && y + ph <= left_monitor.top + left_monitor.height);
+        }
+    }
 }

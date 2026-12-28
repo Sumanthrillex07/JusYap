@@ -22,11 +22,20 @@ describe("JusYap Phase 1 Settings Shell", () => {
     expect(screen.getAllByText(/Browser Preview/i).length).toBeGreaterThan(0);
   });
 
-  it("switches default writing mode cleanly", () => {
+  it("keeps a single unified default writing mode picker in Writing and mirrors it in General", () => {
     render(<App />);
+    // General shows a compact summary + link instead of a duplicate 5-card picker.
+    expect(screen.queryByRole("button", { name: /Developer/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Change in Writing/i }));
+
     const devBtn = screen.getByRole("button", { name: /Developer/i });
     fireEvent.click(devBtn);
     expect(devBtn).toHaveAttribute("aria-pressed", "true");
+
+    // Switching back to General reflects the exact same single setting.
+    fireEvent.click(screen.getByRole("button", { name: "General" }));
+    expect(screen.getByText("Developer")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Developer/i })).not.toBeInTheDocument();
   });
 
   it("switches themes inside the Appearance section", () => {

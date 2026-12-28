@@ -10,10 +10,11 @@ export interface WidgetViewState {
   successMessage?: string;
   errorMessage?: string;
   preservedText?: string;
+  isPreview?: boolean;
 }
 
 export interface WidgetAction {
-  type: "ipc" | "insertion_result" | "insertion_preview" | "timeout";
+  type: "ipc" | "insertion_result" | "insertion_preview" | "timeout" | "dismiss" | "copied";
   event?: string;
   operationId?: string;
   payload?: Record<string, unknown>;
@@ -57,6 +58,38 @@ export function reduceWidgetState(
 ): WidgetTransition {
   const emptyLevels = () => Array.from({ length: barCount }, () => 0);
 
+  if (action.type === "dismiss") {
+    return {
+      next: {
+        ...current,
+        activeOpId: null,
+        state: "hidden",
+        levels: emptyLevels(),
+        successMessage: undefined,
+        errorMessage: undefined,
+        preservedText: undefined,
+        isPreview: false,
+      },
+      clearTimers: true,
+    };
+  }
+
+  if (action.type === "copied") {
+    return {
+      next: {
+        ...current,
+        activeOpId: null,
+        state: "success",
+        successMessage: "Copied",
+        errorMessage: undefined,
+        preservedText: undefined,
+        isPreview: false,
+      },
+      clearTimers: true,
+      scheduleHideMs: 950,
+    };
+  }
+
   if (action.type === "timeout") {
     if (
       current.state === "hidden" ||
@@ -71,6 +104,7 @@ export function reduceWidgetState(
         ...current,
         activeOpId: null,
         errorMessage: "Request timed out",
+        isPreview: false,
         state: "error",
       },
       clearTimers: true,
@@ -101,6 +135,7 @@ export function reduceWidgetState(
           successMessage: msg,
           errorMessage: undefined,
           preservedText: undefined,
+          isPreview: false,
           state: "success",
         },
         clearTimers: true,
@@ -117,9 +152,12 @@ export function reduceWidgetState(
             ? payload.error
             : "Insertion failed",
         preservedText: typeof payload.text === "string" ? payload.text : undefined,
+        isPreview: false,
         state: "error",
       },
       clearTimers: true,
+      // Never strand the pill forever on screen — transcript is saved in Recent (Ctrl+Alt+V).
+      scheduleHideMs: 12_000,
     };
   }
 
@@ -134,9 +172,12 @@ export function reduceWidgetState(
         successMessage: undefined,
         errorMessage: "Ready to copy",
         preservedText: typeof payload.text === "string" ? payload.text : undefined,
+        isPreview: true,
         state: "error",
       },
       clearTimers: true,
+      // Auto-dismiss after 12s if ignored so the pill never stays stuck at the bottom.
+      scheduleHideMs: 12_000,
     };
   }
 
@@ -159,6 +200,7 @@ export function reduceWidgetState(
         successMessage: undefined,
         errorMessage: undefined,
         preservedText: undefined,
+        isPreview: false,
       },
       clearTimers: true,
     };
@@ -211,6 +253,7 @@ export function reduceWidgetState(
           ...current,
           activeOpId: null,
           errorMessage: "No speech detected",
+          isPreview: false,
           state: "error",
         },
         clearTimers: true,
@@ -243,6 +286,7 @@ export function reduceWidgetState(
         ...current,
         activeOpId: null,
         levels: emptyLevels(),
+        isPreview: false,
         state: "cancelled",
       },
       clearTimers: true,
@@ -256,6 +300,7 @@ export function reduceWidgetState(
         ...current,
         activeOpId: null,
         errorMessage: String(payload.message ?? "Engine error"),
+        isPreview: false,
         state: "error",
       },
       clearTimers: true,

@@ -44,21 +44,33 @@ describe("FloatingWidget", () => {
     }
   });
 
-  it("preserves text and offers copy action on error", () => {
+  it("preserves text, offers Copy + Dismiss, hides mode badge to avoid overflow, and avoids container opacity", () => {
     const onCopy = vi.fn();
+    const onDismiss = vi.fn();
     render(
       <FloatingWidget
         state="error"
         writingMode="professional"
         elapsedMs={0}
         levels={zeroLevels}
-        errorMessage="Insertion blocked by UIPI"
+        errorMessage="Ready to copy"
         preservedText="Important dictated note"
+        isPreview
+        transparency={0.96}
         onCopyPreserved={onCopy}
+        onDismiss={onDismiss}
       />,
     );
-    expect(screen.getByText("Insertion blocked by UIPI")).toBeInTheDocument();
+    expect(screen.getByText("Ready to copy")).toBeInTheDocument();
+    // Mode badge hides when Copy + Dismiss are displayed so compact 280px pills never overflow.
+    expect(screen.queryByText("professional")).not.toBeInTheDocument();
+    // Container must NOT set CSS opacity (prevents WebView2 GPU flicker/washed-out text on laptops).
+    const card = screen.getByRole("status");
+    expect(card.style.opacity).toBe("");
+
     fireEvent.click(screen.getByRole("button", { name: "Copy" }));
     expect(onCopy).toHaveBeenCalledWith("Important dictated note");
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss notification" }));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 });

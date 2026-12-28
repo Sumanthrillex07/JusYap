@@ -11,6 +11,7 @@ export interface FloatingWidgetProps {
   successMessage?: string;
   errorMessage?: string;
   preservedText?: string;
+  isPreview?: boolean;
   transparency?: number;
   waveformStyle?: "bars" | "dots";
   animationLevel?: AnimationLevel;
@@ -18,6 +19,7 @@ export interface FloatingWidgetProps {
   onStop?: () => void;
   onCancel?: () => void;
   onCopyPreserved?: (text: string) => void;
+  onDismiss?: () => void;
 }
 
 function formatDuration(ms: number): string {
@@ -37,6 +39,7 @@ export function FloatingWidget({
   successMessage,
   errorMessage,
   preservedText,
+  isPreview = false,
   transparency = 0.96,
   waveformStyle = "bars",
   animationLevel = "normal",
@@ -44,6 +47,7 @@ export function FloatingWidget({
   onStop,
   onCancel,
   onCopyPreserved,
+  onDismiss,
 }: FloatingWidgetProps) {
   if (state === "hidden") {
     return null;
@@ -71,12 +75,15 @@ export function FloatingWidget({
     }
   })();
 
+  const showCopyAction = Boolean(state === "error" && preservedText && onCopyPreserved);
+  const clampedAlpha = Math.round(Math.max(0.82, Math.min(1, transparency)) * 100);
+
   const dotColor =
     state === "recording" || state === "recording_live"
       ? "var(--jy-status-error)"
       : state === "success"
         ? "var(--jy-status-success)"
-        : state === "error"
+        : state === "error" && !isPreview
           ? "var(--jy-status-error)"
           : state === "cancelled"
             ? "var(--jy-text-muted)"
@@ -90,12 +97,18 @@ export function FloatingWidget({
         data-widget-state={state}
         data-animation-level={reducedMotion ? "none" : animationLevel}
         style={{
-          opacity: Math.max(0.75, Math.min(1, transparency)),
+          // Apply translucency strictly to the surface background instead of container `opacity`
+          // so WebView2 never forces a flickering offscreen compositor layer and text/badges stay
+          // razor-sharp across all laptop GPUs and wallpapers.
+          backgroundColor:
+            clampedAlpha >= 99
+              ? "var(--jy-surface)"
+              : `color-mix(in srgb, var(--jy-surface) ${clampedAlpha}%, transparent)`,
           boxShadow: "0 4px 14px -4px rgba(23, 23, 23, 0.16)",
         }}
-        className="flex flex-col justify-center gap-1.5 w-full h-full rounded-[var(--jy-radius-lg)] border border-[var(--jy-border)] bg-[var(--jy-surface)] px-4 py-2 text-[var(--jy-text-primary)] select-none"
+        className="flex flex-col justify-center gap-1.5 w-full h-full rounded-[var(--jy-radius-lg)] border border-[var(--jy-border)] px-4 py-2 text-[var(--jy-text-primary)] select-none"
       >
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5 min-w-0">
             <span
               aria-hidden="true"
@@ -110,13 +123,17 @@ export function FloatingWidget({
                 reducedMotion={reducedMotion}
               />
             ) : null}
-            <span className="text-xs font-medium truncate">{label}</span>
+            <span className="text-xs font-medium text-[var(--jy-text-primary)] truncate">
+              {label}
+            </span>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="rounded-[var(--jy-radius-pill)] border border-[var(--jy-border-subtle)] bg-[var(--jy-secondary)]/65 px-2 py-0.5 text-[10px] font-medium capitalize text-[var(--jy-text-secondary)]">
-              {writingMode}
-            </span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {!showCopyAction ? (
+              <span className="rounded-[var(--jy-radius-pill)] border border-[var(--jy-border)] bg-[var(--jy-secondary)] px-2 py-0.5 text-[10px] font-medium capitalize text-[var(--jy-text-primary)]">
+                {writingMode}
+              </span>
+            ) : null}
             {(state === "recording" || state === "recording_live") && onStop ? (
               <button
                 type="button"
@@ -132,18 +149,29 @@ export function FloatingWidget({
                 type="button"
                 onClick={onCancel}
                 aria-label="Cancel operation"
-                className="rounded-[var(--jy-radius-pill)] border border-[var(--jy-border)] px-2 py-0.5 text-[10px] text-[var(--jy-text-secondary)] cursor-pointer"
+                className="rounded-[var(--jy-radius-pill)] border border-[var(--jy-border)] px-2 py-0.5 text-[10px] text-[var(--jy-text-primary)] cursor-pointer"
               >
                 Cancel
               </button>
             ) : null}
-            {state === "error" && preservedText && onCopyPreserved ? (
+            {showCopyAction && preservedText && onCopyPreserved ? (
               <button
                 type="button"
                 onClick={() => onCopyPreserved(preservedText)}
                 className="rounded-[var(--jy-radius-pill)] bg-[var(--jy-text-primary)] text-[var(--jy-surface)] px-2.5 py-0.5 text-[10px] font-medium cursor-pointer"
               >
                 Copy
+              </button>
+            ) : null}
+            {state === "error" && onDismiss ? (
+              <button
+                type="button"
+                onClick={onDismiss}
+                aria-label="Dismiss notification"
+                title="Dismiss"
+                className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-[var(--jy-border)] text-[11px] leading-none text-[var(--jy-text-secondary)] hover:text-[var(--jy-text-primary)] cursor-pointer"
+              >
+                ×
               </button>
             ) : null}
           </div>

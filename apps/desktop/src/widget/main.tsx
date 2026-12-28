@@ -22,6 +22,7 @@ function WidgetApp() {
   const viewRef = useRef<WidgetViewState>(view);
   const hideTimerRef = useRef<number | null>(null);
   const watchdogRef = useRef<number | null>(null);
+  const dispatchRef = useRef<((action: WidgetAction) => void) | null>(null);
   const [prefs, setPrefs] = useState<WidgetPreferences>({
     position: "bottom_center",
     size: "normal",
@@ -77,6 +78,7 @@ function WidgetApp() {
         scheduleHide(scheduleHideMs);
       }
     };
+    dispatchRef.current = applyAction;
 
     const prefersReduced =
       typeof window.matchMedia === "function" &&
@@ -194,6 +196,7 @@ function WidgetApp() {
       successMessage={view.successMessage}
       errorMessage={view.errorMessage}
       preservedText={view.preservedText}
+      isPreview={view.isPreview}
       transparency={prefs.transparency}
       waveformStyle={prefs.waveform_style}
       animationLevel={prefs.animation_level as AnimationLevel}
@@ -207,7 +210,22 @@ function WidgetApp() {
         }
       }}
       onCopyPreserved={(text) => {
-        void navigator.clipboard?.writeText(text);
+        const copyPromise = isTauriRuntime()
+          ? desktopApi.copyRecentTranscript(text)
+          : (navigator.clipboard?.writeText(text) ?? Promise.resolve());
+        void copyPromise
+          .then(() => {
+            dispatchRef.current?.({ type: "copied" });
+          })
+          .catch(() => {
+            void navigator.clipboard?.writeText(text).finally(() => {
+              dispatchRef.current?.({ type: "copied" });
+            });
+          });
+      }}
+      onDismiss={() => {
+        dispatchRef.current?.({ type: "dismiss" });
+        if (isTauriRuntime()) void desktopApi.hideWidget();
       }}
     />
   );

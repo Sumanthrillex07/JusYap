@@ -901,10 +901,20 @@ pub fn run() {
                                 .unwrap_or(InsertionBehavior::AutoInsert);
 
                             if behavior == InsertionBehavior::PreviewBeforeInsert {
+                                if let Some(s) = ins_handle.try_state::<AppState>() {
+                                    if let Ok(mut active) = s.active_operation_id.lock() {
+                                        if op_id.is_some() && *active == op_id {
+                                            *active = None;
+                                        }
+                                    }
+                                }
                                 let _ = ins_handle.emit(
                                     "insertion://preview",
                                     serde_json::json!({ "operation_id": op_id, "text": text_owned }),
                                 );
+                                // Rust safety timer ensures "Ready to copy" never stays stuck forever
+                                // on laptops where WebView2 throttles JS timers (still saved in Ctrl+Alt+V).
+                                widget::schedule_hide_widget(ins_handle.clone(), 12_500);
                                 return;
                             }
 
@@ -915,8 +925,18 @@ pub fn run() {
                             });
 
                             let inserter = ClipboardTextInserter::new();
+                            let clear_active = |handle: &tauri::AppHandle| {
+                                if let Some(s) = handle.try_state::<AppState>() {
+                                    if let Ok(mut active) = s.active_operation_id.lock() {
+                                        if op_id.is_some() && *active == op_id {
+                                            *active = None;
+                                        }
+                                    }
+                                }
+                            };
                             match inserter.insert_into(&text_owned, behavior, target_hwnd) {
                                 Ok(outcome) => {
+                                    clear_active(&ins_handle);
                                     let is_clipboard_only =
                                         outcome.strategy == insertion::InsertionStrategy::ClipboardOnly;
                                     let _ = ins_handle.emit(
@@ -935,7 +955,8 @@ pub fn run() {
                                     );
                                 }
                                 Err(err) => {
-                                    // Preserve final text so user can copy it manually.
+                                    clear_active(&ins_handle);
+                                    // Preserve final text so user can copy it manually, and arm safety hide.
                                     let _ = ins_handle.emit(
                                         "insertion://result",
                                         serde_json::json!({
@@ -945,6 +966,7 @@ pub fn run() {
                                             "text": text_owned
                                         }),
                                     );
+                                    widget::schedule_hide_widget(ins_handle.clone(), 12_500);
                                 }
                             }
                         });

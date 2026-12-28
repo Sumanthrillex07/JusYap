@@ -854,38 +854,27 @@ export function App() {
                 )}
               </section>
 
-              <section className="jy-card p-5 space-y-3" aria-labelledby="mode-heading">
-                <h2 id="mode-heading" className="text-sm font-semibold">
-                  Default Writing Mode
-                </h2>
-                <p className="text-xs text-[var(--jy-text-secondary)]">
-                  Synced with the system tray menu inside the desktop app.
-                </p>
-                <div className="grid gap-2 sm:grid-cols-2">
-                  {WRITING_MODE_OPTIONS.map((opt) => {
-                    const active = writingMode === opt.value;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => void handleWritingModeChange(opt.value)}
-                        className={`rounded-[var(--jy-radius-sm)] border p-3 text-left transition-colors cursor-pointer ${
-                          active
-                            ? "border-[var(--jy-accent-dark)] bg-[var(--jy-accent-soft)]"
-                            : "border-[var(--jy-border-subtle)] bg-[var(--jy-bg)]/50 hover:border-[var(--jy-border)]"
-                        }`}
-                      >
-                        <p className="text-xs font-semibold text-[var(--jy-text-primary)]">
-                          {opt.label}
-                        </p>
-                        <p className="text-[11px] text-[var(--jy-text-secondary)] mt-0.5">
-                          {opt.summary}
-                        </p>
-                      </button>
-                    );
-                  })}
+              <section className="jy-card p-5 flex flex-wrap items-center justify-between gap-4" aria-labelledby="mode-heading">
+                <div className="space-y-1 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h2 id="mode-heading" className="text-sm font-semibold">
+                      Default Writing Mode
+                    </h2>
+                    <span className="rounded-[var(--jy-radius-pill)] border border-[var(--jy-border)] bg-[var(--jy-accent-soft)] px-2.5 py-0.5 text-[11px] font-semibold capitalize text-[var(--jy-accent-dark)]">
+                      {WRITING_MODE_OPTIONS.find((o) => o.value === writingMode)?.label ?? writingMode}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[var(--jy-text-secondary)]">
+                    Single unified setting — synced with Writing and the system tray menu.
+                  </p>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setSection("writing")}
+                  className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] bg-[var(--jy-bg)] px-3 py-1.5 text-xs font-medium text-[var(--jy-text-primary)] hover:bg-[var(--jy-secondary)]/55 cursor-pointer shrink-0"
+                >
+                  Change in Writing →
+                </button>
               </section>
 
               <section className="jy-card p-5 flex items-center justify-between gap-4">
@@ -1665,10 +1654,12 @@ export function App() {
                 </label>
               </section>
 
-              <section className="jy-card p-5 space-y-3">
-                <h2 className="text-sm font-semibold">Built-in Writing Modes</h2>
+              <section className="jy-card p-5 space-y-3" aria-labelledby="writing-default-mode-heading">
+                <h2 id="writing-default-mode-heading" className="text-sm font-semibold">
+                  Default Writing Mode
+                </h2>
                 <p className="text-xs text-[var(--jy-text-secondary)]">
-                  Five fixed modes focused on meaning preservation — no fabricated facts or altered technical identifiers.
+                  Used for all apps without a custom override in Applications, and synced with the system tray menu.
                 </p>
                 <div className="grid gap-2 sm:grid-cols-2">
                   {WRITING_MODE_OPTIONS.map((opt) => {

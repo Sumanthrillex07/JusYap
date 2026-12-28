@@ -96,6 +96,9 @@ pub struct AppState {
     /// each recording started.
     pub target_window_handles: Mutex<HashMap<String, isize>>,
     next_op_id: AtomicU64,
+    /// Monotonic counter incremented every time the floating widget is shown so stale
+    /// safety-hide timers can never dismiss a newer recording or notification.
+    widget_seq: AtomicU64,
 }
 
 impl AppState {
@@ -140,11 +143,20 @@ impl AppState {
             active_operation_id: Mutex::new(None),
             target_window_handles: Mutex::new(HashMap::new()),
             next_op_id: AtomicU64::new(1),
+            widget_seq: AtomicU64::new(0),
         }
     }
 
     pub fn next_operation_id(&self) -> String {
         format!("op-{}", self.next_op_id.fetch_add(1, Ordering::Relaxed))
+    }
+
+    pub fn bump_widget_seq(&self) -> u64 {
+        self.widget_seq.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    pub fn current_widget_seq(&self) -> u64 {
+        self.widget_seq.load(Ordering::SeqCst)
     }
 
     pub fn snapshot(&self) -> SettingsSnapshot {
