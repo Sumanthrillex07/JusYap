@@ -115,7 +115,7 @@ describe("JusYap Phase 1 Settings Shell", () => {
   it("opens the 10-step guided onboarding flow from General settings", () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Open Guide" }));
-    expect(screen.getByText("Welcome to JusYap")).toBeInTheDocument();
+    expect(screen.getByText("Welcome to jusyap")).toBeInTheDocument();
     expect(screen.getByText("Step 1 of 10")).toBeInTheDocument();
   });
 

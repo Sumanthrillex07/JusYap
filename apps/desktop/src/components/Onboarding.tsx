@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { JusYapLogo } from "./BrandMark";
 
 interface OnboardingProps {
   onComplete: () => void;
@@ -7,9 +8,9 @@ interface OnboardingProps {
 
 const STEPS: ReadonlyArray<{ title: string; subtitle: string; body: string }> = [
   {
-    title: "Welcome to JusYap",
-    subtitle: "Speak naturally. Write effortlessly.",
-    body: "JusYap is a local-first desktop voice utility. No accounts, no subscriptions, and audio is processed strictly in memory.",
+    title: "Welcome to jusyap",
+    subtitle: "Just yap. We'll handle the typing.",
+    body: "Your thoughts move faster than your fingers. Speak naturally and watch your words turn into clean, ready-to-send text right where you type — no accounts, no subscriptions, and audio stays in memory only.",
   },
   {
     title: "Language configuration",
@@ -95,10 +96,15 @@ export function Onboarding({ onComplete, onCancel }: OnboardingProps) {
         </div>
 
         <div className="space-y-2">
-          <h1 id="onboarding-title" className="text-xl font-semibold tracking-tight">
+          {isFirst ? (
+            <div className="pb-1">
+              <JusYapLogo inverted={document.documentElement.getAttribute("data-theme") === "dark"} />
+            </div>
+          ) : null}
+          <h1 id="onboarding-title" className="font-display text-xl font-bold tracking-[-0.03em]">
             {step.title}
           </h1>
-          <p className="font-editorial italic text-lg text-[var(--jy-accent-dark)]">
+          <p className="font-display text-sm font-medium text-[var(--jy-accent-dark)]">
             {step.subtitle}
           </p>
           <p className="text-sm text-[var(--jy-text-secondary)] leading-relaxed pt-1">

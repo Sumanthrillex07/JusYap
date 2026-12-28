@@ -30,8 +30,18 @@
   }
 }
 
+.font-display {
+  font-family: var(--jy-font-display);
+}
+
 .font-editorial {
-  font-family: var(--jy-font-serif);
+  font-family: var(--jy-font-display);
+}
+
+h1,
+h2 {
+  font-family: var(--jy-font-display);
+  letter-spacing: -0.025em;
 }
 
 .font-code {

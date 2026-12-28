@@ -7,13 +7,13 @@ describe("Onboarding", () => {
     const onComplete = vi.fn();
     render(<Onboarding onComplete={onComplete} onCancel={vi.fn()} />);
 
-    expect(screen.getByText("Welcome to JusYap")).toBeInTheDocument();
+    expect(screen.getByText("Welcome to jusyap")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Back" })).toBeDisabled();
 
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(screen.getByText("Language configuration")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    expect(screen.getByText("Welcome to JusYap")).toBeInTheDocument();
+    expect(screen.getByText("Welcome to jusyap")).toBeInTheDocument();
 
     for (let i = 0; i < 9; i++) {
       fireEvent.click(screen.getByRole("button", { name: "Next" }));

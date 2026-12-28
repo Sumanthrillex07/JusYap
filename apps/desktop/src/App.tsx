@@ -11,6 +11,7 @@ import {
 import { useTheme } from "./hooks/useTheme";
 import { Onboarding } from "./components/Onboarding";
 import { PersonalDictionary } from "./components/PersonalDictionary";
+import { JusYapLogo } from "./components/BrandMark";
 import {
   desktopApi,
   isTauriRuntime,
@@ -801,21 +802,31 @@ export function App() {
     const state = engineStatus?.state ?? "starting";
     if (state === "ready") {
       return {
-        label: "Engine Ready",
+        label: "Ready to dictate",
         tone: "border-[var(--jy-status-success)]/35 text-[var(--jy-status-success)] bg-[var(--jy-status-success)]/10",
       };
     }
     if (state === "crashed") {
       return {
-        label: "Engine Crashed",
+        label: "Needs restart",
         tone: "border-[var(--jy-status-error)]/35 text-[var(--jy-status-error)] bg-[var(--jy-status-error)]/10",
       };
     }
+    if (state === "stopped") {
+      return {
+        label: "Paused",
+        tone: "border-[var(--jy-status-warning)]/35 text-[var(--jy-status-warning)] bg-[var(--jy-status-warning)]/10",
+      };
+    }
     return {
-      label: `Engine ${state}`,
+      label: "Starting…",
       tone: "border-[var(--jy-status-warning)]/35 text-[var(--jy-status-warning)] bg-[var(--jy-status-warning)]/10",
     };
   })();
+
+  const engineNeedsRestart =
+    inTauri &&
+    Boolean(engineError || engineStatus?.state === "crashed" || engineStatus?.state === "stopped");
 
   return (
     <div className="min-h-full flex flex-col md:flex-row bg-[var(--jy-bg)] text-[var(--jy-text-primary)]">
@@ -825,17 +836,11 @@ export function App() {
         className="w-full md:w-60 shrink-0 border-b md:border-b-0 md:border-r border-[var(--jy-border-subtle)] bg-[var(--jy-surface)] px-4 py-5 flex flex-col justify-between gap-6"
       >
         <div className="space-y-5">
-          <div className="flex items-center gap-2.5 px-2">
-            <span
-              aria-hidden="true"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-[var(--jy-radius-sm)] bg-[var(--jy-accent-soft)] border border-[var(--jy-border)] text-[var(--jy-accent-dark)] font-semibold text-xs"
-            >
-              JY
-            </span>
-            <div className="leading-tight">
-              <p className="text-sm font-semibold tracking-tight">JusYap</p>
-              <p className="text-[11px] text-[var(--jy-text-muted)]">Phase 1 · Desktop</p>
-            </div>
+          <div className="space-y-1 px-2">
+            <JusYapLogo inverted={resolvedTheme === "dark"} />
+            <p className="text-[11px] text-[var(--jy-text-muted)] pl-[38px]">
+              Stop typing. Start yapping.
+            </p>
           </div>
 
           <nav className="flex md:flex-col gap-1 overflow-x-auto md:overflow-visible pb-1 md:pb-0">
@@ -871,8 +876,8 @@ export function App() {
           >
             {statusBadge.label}
           </span>
-          <p className="font-code text-[10px] text-[var(--jy-text-muted)]">
-            IPC v{IPC_PROTOCOL_VERSION} · {resolvedTheme}
+          <p className="text-[10px] text-[var(--jy-text-muted)]">
+            {appInfo?.version ? `v${appInfo.version}` : "Desktop"} · {resolvedTheme === "dark" ? "Dark" : "Light"}
           </p>
         </div>
       </aside>
@@ -885,7 +890,7 @@ export function App() {
               {NAV_ITEMS.find((i) => i.id === section)?.label}
             </h1>
             <p className="text-xs text-[var(--jy-text-secondary)]">
-              Speak naturally. Write effortlessly.
+              Just yap. We&apos;ll handle the typing.
             </p>
           </header>
 
@@ -939,72 +944,49 @@ export function App() {
 
           {section === "general" && (
             <div className="space-y-5">
-              <section className="jy-card p-5 space-y-4" aria-labelledby="engine-heading">
+              <section className="jy-card p-5 space-y-3" aria-labelledby="engine-heading">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
+                  <div className="space-y-0.5">
                     <h2 id="engine-heading" className="text-sm font-semibold">
-                      AI Engine Sidecar
+                      Status
                     </h2>
                     <p className="text-xs text-[var(--jy-text-secondary)]">
-                      Structured stdio JSON-RPC IPC — no local HTTP server.
+                      {!inTauri
+                        ? "Opened in browser preview. Run the desktop app to dictate everywhere."
+                        : engineNeedsRestart
+                          ? "Voice engine needs a quick restart to resume dictation."
+                          : engineStatus?.state === "ready"
+                            ? `Press ${shortcutAccel} anywhere to start yapping.`
+                            : "Getting your voice engine ready…"}
                     </p>
                   </div>
-                  <span
-                    className={`rounded-[var(--jy-radius-pill)] border px-2.5 py-0.5 text-[11px] font-medium ${statusBadge.tone}`}
-                  >
-                    {statusBadge.label}
-                  </span>
-                </div>
-
-                {!inTauri ? (
-                  <p className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-border-subtle)] bg-[var(--jy-bg)] px-3.5 py-2.5 text-xs text-[var(--jy-text-secondary)]">
-                    Opened outside the Tauri desktop shell. Launch with{" "}
-                    <code className="font-code">npm run tauri dev</code> to supervise the live Python sidecar.
-                  </p>
-                ) : (
-                  <div className="space-y-3">
-                    <dl className="grid grid-cols-2 gap-3 text-xs">
-                      <div className="rounded-[var(--jy-radius-sm)] bg-[var(--jy-bg)] p-3 border border-[var(--jy-border-subtle)]">
-                        <dt className="text-[var(--jy-text-muted)]">Launch mode</dt>
-                        <dd className="font-code mt-0.5">{engineStatus?.launch_mode ?? "—"}</dd>
-                      </div>
-                      <div className="rounded-[var(--jy-radius-sm)] bg-[var(--jy-bg)] p-3 border border-[var(--jy-border-subtle)]">
-                        <dt className="text-[var(--jy-text-muted)]">Uptime</dt>
-                        <dd className="font-code mt-0.5">
-                          {health ? `${Math.round(health.uptime_ms / 1000)}s` : "—"}
-                        </dd>
-                      </div>
-                    </dl>
-
-                    {engineError ? (
-                      <p
-                        role="alert"
-                        className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-status-error)]/35 bg-[var(--jy-status-error)]/10 px-3 py-2 text-xs text-[var(--jy-status-error)]"
-                      >
-                        {engineError}
-                      </p>
-                    ) : null}
-
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void handleRefreshHealth()}
-                        className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] bg-[var(--jy-surface-elevated)] px-3.5 py-1.5 text-xs font-medium hover:bg-[var(--jy-secondary)]/55 disabled:opacity-50 cursor-pointer"
-                      >
-                        Refresh Health
-                      </button>
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`rounded-[var(--jy-radius-pill)] border px-2.5 py-0.5 text-[11px] font-medium ${statusBadge.tone}`}
+                    >
+                      {statusBadge.label}
+                    </span>
+                    {engineNeedsRestart ? (
                       <button
                         type="button"
                         disabled={busy}
                         onClick={() => void handleRestartEngine()}
-                        className="rounded-[var(--jy-radius-sm)] bg-[var(--jy-text-primary)] text-[var(--jy-surface)] px-3.5 py-1.5 text-xs font-medium hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                        className="rounded-[var(--jy-radius-sm)] bg-[var(--jy-text-primary)] text-[var(--jy-surface)] px-3 py-1.5 text-xs font-medium hover:opacity-90 disabled:opacity-50 cursor-pointer"
                       >
-                        Restart Engine
+                        Restart
                       </button>
-                    </div>
+                    ) : null}
                   </div>
-                )}
+                </div>
+
+                {engineError ? (
+                  <p
+                    role="alert"
+                    className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-status-error)]/35 bg-[var(--jy-status-error)]/10 px-3 py-2 text-xs text-[var(--jy-status-error)]"
+                  >
+                    {engineError}
+                  </p>
+                ) : null}
               </section>
 
               <section className="jy-card p-5 flex flex-wrap items-center justify-between gap-4" aria-labelledby="mode-heading">
@@ -2090,20 +2072,15 @@ export function App() {
           )}
 
           {section === "about" && (
+            <div className="space-y-5">
             <section className="jy-card p-5 space-y-3 text-xs">
-              <div className="flex items-baseline justify-between">
-                <span className="font-editorial italic text-xl text-[var(--jy-accent-dark)]">
-                  JusYap
-                </span>
+              <div className="flex items-center justify-between">
+                <JusYapLogo inverted={resolvedTheme === "dark"} />
                 <span className="font-code text-[var(--jy-text-muted)]">
                   v{appInfo?.version ?? "0.1.0"}
                 </span>
               </div>
               <dl className="divide-y divide-[var(--jy-border-subtle)]">
-                <div className="flex justify-between py-2">
-                  <dt className="text-[var(--jy-text-secondary)]">IPC Protocol</dt>
-                  <dd className="font-code">v{appInfo?.ipc_protocol_version ?? IPC_PROTOCOL_VERSION}</dd>
-                </div>
                 <div className="flex justify-between py-2">
                   <dt className="text-[var(--jy-text-secondary)]">Runtime</dt>
                   <dd className="font-code">
@@ -2177,6 +2154,53 @@ export function App() {
                 </p>
               ) : null}
             </section>
+
+            {inTauri ? (
+              <details className="jy-card p-5 text-xs">
+                <summary className="font-semibold text-[var(--jy-text-secondary)] cursor-pointer select-none">
+                  Troubleshooting &amp; Diagnostics
+                </summary>
+                <div className="space-y-3 pt-4">
+                  <dl className="grid grid-cols-3 gap-3 text-xs">
+                    <div className="rounded-[var(--jy-radius-sm)] bg-[var(--jy-bg)] p-3 border border-[var(--jy-border-subtle)]">
+                      <dt className="text-[var(--jy-text-muted)]">Launch mode</dt>
+                      <dd className="font-code mt-0.5">{engineStatus?.launch_mode ?? "—"}</dd>
+                    </div>
+                    <div className="rounded-[var(--jy-radius-sm)] bg-[var(--jy-bg)] p-3 border border-[var(--jy-border-subtle)]">
+                      <dt className="text-[var(--jy-text-muted)]">Uptime</dt>
+                      <dd className="font-code mt-0.5">
+                        {health ? `${Math.round(health.uptime_ms / 1000)}s` : "—"}
+                      </dd>
+                    </div>
+                    <div className="rounded-[var(--jy-radius-sm)] bg-[var(--jy-bg)] p-3 border border-[var(--jy-border-subtle)]">
+                      <dt className="text-[var(--jy-text-muted)]">IPC Protocol</dt>
+                      <dd className="font-code mt-0.5">
+                        v{appInfo?.ipc_protocol_version ?? IPC_PROTOCOL_VERSION}
+                      </dd>
+                    </div>
+                  </dl>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleRefreshHealth()}
+                      className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] bg-[var(--jy-surface-elevated)] px-3.5 py-1.5 text-xs font-medium hover:bg-[var(--jy-secondary)]/55 disabled:opacity-50 cursor-pointer"
+                    >
+                      Refresh Health
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleRestartEngine()}
+                      className="rounded-[var(--jy-radius-sm)] bg-[var(--jy-text-primary)] text-[var(--jy-surface)] px-3.5 py-1.5 text-xs font-medium hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                    >
+                      Restart Engine
+                    </button>
+                  </div>
+                </div>
+              </details>
+            ) : null}
+            </div>
           )}
 
           {section === "privacy" && (

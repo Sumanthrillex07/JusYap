@@ -12,16 +12,16 @@
   --jy-surface: #FFFFFF;
   --jy-surface-elevated: #FFFFFF;
   --jy-secondary: #F0EEE6;
-  --jy-border: #DDD8E8;
-  --jy-border-subtle: #E4E1D7;
+  --jy-border: #E4E1D7;
+  --jy-border-subtle: #EFECE4;
   --jy-accent: #A78BFA;
   --jy-accent-dark: #7C5CE6;
-  --jy-accent-soft: #EFEAFF;
+  --jy-accent-soft: #EDE7FF;
   --jy-selection-bg: #D9CCFF;
   --jy-selection-fg: #171717;
   --jy-text-primary: #171717;
   --jy-text-secondary: #666660;
-  --jy-text-muted: #75756E;
+  --jy-text-muted: #858585;
   --jy-status-success: #3F6B4E;
   --jy-status-warning: #9A6728;
   --jy-status-error: #B44339;
@@ -55,8 +55,9 @@
 }
 
 :root {
-  --jy-font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --jy-font-serif: "Instrument Serif", Georgia, "Times New Roman", serif;
+  --jy-font-display: "Space Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --jy-font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --jy-font-serif: "Space Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --jy-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   --jy-radius-sm: 8px;
