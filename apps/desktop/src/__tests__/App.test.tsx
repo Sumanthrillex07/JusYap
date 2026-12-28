@@ -131,4 +131,12 @@ describe("JusYap Phase 1 Settings Shell", () => {
     expect(screen.getByText("Transform Selected Text Shortcut")).toBeInTheDocument();
     expect(screen.getByLabelText("Transform accelerator")).toHaveValue("Control+Alt+T");
   });
+
+  it("renders Check for Updates control and release channel selector in About", () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "About" }));
+    expect(screen.getByLabelText("Release channel")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Check for Updates" }));
+    expect(screen.getByText(/Update checks run inside the JusYap desktop app/i)).toBeInTheDocument();
+  });
 });

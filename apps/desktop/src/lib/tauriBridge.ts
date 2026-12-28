@@ -112,6 +112,21 @@ export interface AppInfo {
   arch: string;
 }
 
+export interface UpdateInfo {
+  available: boolean;
+  current_version: string;
+  version: string | null;
+  body: string | null;
+  date: string | null;
+  channel: string;
+}
+
+export interface UpdateProgress {
+  downloaded: number;
+  total: number | null;
+  percent: number;
+}
+
 export type EngineLifecycleState =
   | "stopped"
   | "starting"
@@ -294,6 +309,10 @@ export const desktopApi = {
     invokeCommand<DictionaryImportResult>("import_dictionary_entries", { entries }),
   exportDictionaryEntries: () =>
     invokeCommand<string>("export_dictionary_entries"),
+  checkForUpdates: (channel: "stable" | "beta" = "stable") =>
+    invokeCommand<UpdateInfo>("check_for_updates", { channel }),
+  installUpdate: (channel: "stable" | "beta" = "stable") =>
+    invokeCommand<void>("install_update", { channel }),
   setInsertionBehavior: (behavior: InsertionBehavior) =>
     invokeCommand<InsertionBehavior>("set_insertion_behavior", { behavior }),
   setDefaultWritingMode: (mode: WritingMode) =>

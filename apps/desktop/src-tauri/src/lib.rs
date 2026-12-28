@@ -16,6 +16,7 @@ pub mod state;
 pub mod storage;
 pub mod transform;
 pub mod tray;
+pub mod updater;
 pub mod widget;
 
 use insertion::clipboard::ClipboardTextInserter;
@@ -759,6 +760,7 @@ pub fn run() {
     let _single_instance_guard = ensure_single_instance_or_focus();
 
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState::new())
         .setup(|app| {
             let handle = app.handle().clone();
@@ -1094,6 +1096,9 @@ pub fn run() {
                 })
                 .ok();
 
+            // Non-blocking silent check for signed updates on startup (never auto-installs).
+            updater::spawn_startup_update_check(handle.clone());
+
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -1167,7 +1172,9 @@ pub fn run() {
             set_dictionary_entry_enabled,
             delete_dictionary_entry,
             import_dictionary_entries,
-            export_dictionary_entries
+            export_dictionary_entries,
+            updater::check_for_updates,
+            updater::install_update
         ])
         .build(tauri::generate_context!())
         .expect("error while building JusYap desktop application");

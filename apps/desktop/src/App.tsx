@@ -25,6 +25,8 @@ import {
   type ModelListResult,
   type RecentTranscript,
   type SupervisorStatus,
+  type UpdateInfo,
+  type UpdateProgress,
   type WidgetPreferences,
 } from "./lib/tauriBridge";
 
@@ -189,6 +191,13 @@ export function App() {
   const [recentTranscripts, setRecentTranscripts] = useState<RecentTranscript[]>([]);
   const [recentMessage, setRecentMessage] = useState<string | null>(null);
   const [releaseChannel, setReleaseChannel] = useState<"stable" | "beta">("stable");
+  const [availableUpdate, setAvailableUpdate] = useState<UpdateInfo | null>(null);
+  const [updateDismissed, setUpdateDismissed] = useState(false);
+  const [updateChecking, setUpdateChecking] = useState(false);
+  const [updateInstalling, setUpdateInstalling] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<UpdateProgress | null>(null);
+  const [updateMessage, setUpdateMessage] = useState<string | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
   const [lastTranscript, setLastTranscript] = useState<string | null>(null);
   const [activeOpId, setActiveOpId] = useState<string | null>(null);
   const [shortcutMessage, setShortcutMessage] = useState<string | null>(null);
@@ -329,6 +338,18 @@ export function App() {
       }
     }).then((fn) => unlisteners.push(fn));
 
+    void listen<UpdateInfo>("updater://available", ({ payload }) => {
+      if (payload.available) {
+        setAvailableUpdate(payload);
+        setUpdateDismissed(false);
+        setUpdateError(null);
+      }
+    }).then((fn) => unlisteners.push(fn));
+
+    void listen<UpdateProgress>("updater://progress", ({ payload }) => {
+      setUpdateProgress(payload);
+    }).then((fn) => unlisteners.push(fn));
+
     return () => {
       unlisteners.forEach((fn) => fn());
     };
@@ -352,6 +373,47 @@ export function App() {
         );
       });
   }, [inTauri, section]);
+
+  const handleCheckUpdates = async () => {
+    setUpdateError(null);
+    setUpdateMessage(null);
+    if (!inTauri) {
+      setUpdateMessage("Update checks run inside the JusYap desktop app.");
+      return;
+    }
+    setUpdateChecking(true);
+    try {
+      const info = await desktopApi.checkForUpdates(releaseChannel);
+      if (info.available && info.version) {
+        setAvailableUpdate(info);
+        setUpdateDismissed(false);
+        setUpdateMessage(`JusYap v${info.version} is available.`);
+      } else {
+        setAvailableUpdate(null);
+        setUpdateMessage(`You're up to date (v${info.current_version}).`);
+      }
+    } catch (err) {
+      setUpdateError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setUpdateChecking(false);
+    }
+  };
+
+  const handleInstallUpdate = async () => {
+    if (!inTauri) return;
+    setUpdateError(null);
+    setUpdateMessage(null);
+    setUpdateInstalling(true);
+    setUpdateProgress({ downloaded: 0, total: null, percent: 0 });
+    try {
+      await desktopApi.installUpdate(releaseChannel);
+      setUpdateMessage("Installing verified update and restarting JusYap…");
+    } catch (err) {
+      setUpdateError(err instanceof Error ? err.message : String(err));
+      setUpdateInstalling(false);
+      setUpdateProgress(null);
+    }
+  };
 
   const handleRefreshHealth = async () => {
     if (!inTauri) return;
@@ -826,6 +888,54 @@ export function App() {
               Speak naturally. Write effortlessly.
             </p>
           </header>
+
+          {availableUpdate?.available && !updateDismissed ? (
+            <div
+              role="status"
+              className="rounded-[var(--jy-radius-md)] border border-[var(--jy-accent-dark)]/45 bg-[var(--jy-accent-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+            >
+              <div className="space-y-0.5 min-w-0">
+                <p className="font-semibold text-[var(--jy-text-primary)]">
+                  JusYap v{availableUpdate.version} is available
+                </p>
+                <p className="text-[11px] text-[var(--jy-text-secondary)]">
+                  {updateInstalling
+                    ? `Downloading & verifying signed update… ${updateProgress?.percent ?? 0}%`
+                    : "Verified update replaces the old version cleanly and keeps all settings, keys, and dictionary."}
+                </p>
+                {updateInstalling && updateProgress ? (
+                  <div className="h-1.5 w-48 rounded-full bg-[var(--jy-border)] overflow-hidden mt-1.5">
+                    <div
+                      className="h-full bg-[var(--jy-accent-dark)] transition-all"
+                      style={{ width: `${Math.max(4, updateProgress.percent)}%` }}
+                    />
+                  </div>
+                ) : null}
+                {updateError ? (
+                  <p className="text-[11px] text-[var(--jy-status-error)] pt-0.5">{updateError}</p>
+                ) : null}
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={updateInstalling}
+                  onClick={() => void handleInstallUpdate()}
+                  className="rounded-[var(--jy-radius-sm)] bg-[var(--jy-text-primary)] text-[var(--jy-surface)] px-3 py-1.5 text-[11px] font-medium hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                >
+                  {updateInstalling ? "Updating…" : "Update now"}
+                </button>
+                {!updateInstalling ? (
+                  <button
+                    type="button"
+                    onClick={() => setUpdateDismissed(true)}
+                    className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] px-2.5 py-1.5 text-[11px] text-[var(--jy-text-secondary)] hover:text-[var(--jy-text-primary)] cursor-pointer"
+                  >
+                    Later
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
 
           {section === "general" && (
             <div className="space-y-5">
@@ -2022,13 +2132,50 @@ export function App() {
                     </select>
                   </dd>
                 </div>
-                <div className="flex justify-between py-2">
-                  <dt className="text-[var(--jy-text-secondary)]">Updates</dt>
-                  <dd className="text-[var(--jy-text-secondary)]">
-                    Signed updates · Confirmation required
-                  </dd>
+                <div className="flex flex-wrap items-center justify-between gap-3 py-2">
+                  <div className="space-y-0.5">
+                    <dt className="text-[var(--jy-text-secondary)]">Updates</dt>
+                    <dd className="text-[11px] text-[var(--jy-text-muted)]">
+                      Signed updates · Confirmation required
+                    </dd>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {availableUpdate?.available ? (
+                      <button
+                        type="button"
+                        disabled={updateInstalling}
+                        onClick={() => void handleInstallUpdate()}
+                        className="rounded-[var(--jy-radius-sm)] bg-[var(--jy-text-primary)] text-[var(--jy-surface)] px-3 py-1.5 text-xs font-medium hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                      >
+                        {updateInstalling
+                          ? `Updating ${updateProgress?.percent ?? 0}%`
+                          : `Install v${availableUpdate.version}`}
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      disabled={updateChecking || updateInstalling}
+                      onClick={() => void handleCheckUpdates()}
+                      className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] bg-[var(--jy-bg)] px-3 py-1.5 text-xs font-medium hover:bg-[var(--jy-secondary)]/55 disabled:opacity-50 cursor-pointer"
+                    >
+                      {updateChecking ? "Checking…" : "Check for Updates"}
+                    </button>
+                  </div>
                 </div>
               </dl>
+              {updateMessage ? (
+                <p className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-border-subtle)] bg-[var(--jy-bg)] px-3 py-2 text-xs text-[var(--jy-text-secondary)]">
+                  {updateMessage}
+                </p>
+              ) : null}
+              {updateError ? (
+                <p
+                  role="alert"
+                  className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-status-error)]/35 bg-[var(--jy-status-error)]/10 px-3 py-2 text-xs text-[var(--jy-status-error)]"
+                >
+                  {updateError}
+                </p>
+              ) : null}
             </section>
           )}
 
