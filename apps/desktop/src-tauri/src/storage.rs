@@ -132,6 +132,15 @@ impl HistoryStore {
     }
 
     fn init(conn: Connection) -> Result<Self, String> {
+        conn.busy_timeout(std::time::Duration::from_millis(5000))
+            .map_err(|e| format!("sqlite busy_timeout failed: {e}"))?;
+        // WAL allows concurrent reads while writing and avoids transient locks from
+        // antivirus scanners or cloud-synced user profile directories on Windows.
+        // Fall back gracefully if a filesystem rejects WAL (e.g. certain network drives).
+        let _ = conn.execute_batch(
+            "PRAGMA journal_mode = WAL;
+             PRAGMA synchronous = NORMAL;",
+        );
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS history (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -222,10 +222,16 @@ export function App() {
       setActiveOpId(snapshot.active_operation_id);
       setEngineStatus(snapshot.engine);
       setEngineError(snapshot.engine.last_error);
-      const recentList = await desktopApi.listRecentTranscripts().catch(() => []);
-      setRecentTranscripts(recentList);
-      if (recentList.length > 0) {
-        setLastTranscript(recentList[0].final_text);
+      try {
+        const recentList = await desktopApi.listRecentTranscripts();
+        setRecentTranscripts(recentList);
+        if (recentList.length > 0) {
+          setLastTranscript(recentList[0].final_text);
+        }
+      } catch (err) {
+        setRecentMessage(
+          `Could not load recent transcripts: ${err instanceof Error ? err.message : String(err)}`,
+        );
       }
       const keyPairs = await Promise.all(
         AI_PROVIDERS_UI.filter((p) => p.requiresKey).map(async (p) => [
@@ -305,10 +311,47 @@ export function App() {
       setRecentMessage(payload);
     }).then((fn) => unlisteners.push(fn));
 
+    // Stay live-synced with engine boot/restart/crash transitions emitted off the UI thread
+    // so reopening Settings never gets stuck showing "Engine stopped" while hotkeys work.
+    void listen<SupervisorStatus>("engine://state", ({ payload }) => {
+      setEngineStatus(payload);
+      setEngineError(payload.last_error);
+      if (payload.state === "ready") {
+        void Promise.all([
+          desktopApi.getEngineHealth().catch(() => null),
+          desktopApi.listAudioDevices().catch(() => null),
+          desktopApi.listModels().catch(() => null),
+        ]).then(([h, devRes, catalog]) => {
+          if (h) setHealth(h);
+          if (devRes?.devices) setDevices(devRes.devices);
+          if (catalog) setModelCatalog(catalog);
+        });
+      }
+    }).then((fn) => unlisteners.push(fn));
+
     return () => {
       unlisteners.forEach((fn) => fn());
     };
   }, [inTauri]);
+
+  // Always refresh Recent Transcripts when opening the tab so missed startup events
+  // or transient locks never leave the list stale or blank.
+  useEffect(() => {
+    if (!inTauri || section !== "recent") return;
+    void desktopApi
+      .listRecentTranscripts()
+      .then((list) => {
+        setRecentTranscripts(list);
+        if (list.length > 0) {
+          setLastTranscript(list[0].final_text);
+        }
+      })
+      .catch((err) => {
+        setRecentMessage(
+          `Could not load recent transcripts: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      });
+  }, [inTauri, section]);
 
   const handleRefreshHealth = async () => {
     if (!inTauri) return;

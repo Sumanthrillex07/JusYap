@@ -713,8 +713,51 @@ fn set_enhancement_preferences(
     Ok(())
 }
 
+#[cfg(target_os = "windows")]
+fn ensure_single_instance_or_focus() -> Option<windows_sys::Win32::Foundation::HANDLE> {
+    use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
+    use windows_sys::Win32::System::Threading::CreateMutexW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        FindWindowW, IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
+    };
+
+    fn to_wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    let name = to_wide("Local\\JusYapDesktopSingleInstance");
+    let handle = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
+    if handle.is_null() {
+        return None;
+    }
+    if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
+        // Another JusYap instance is already running (usually minimized to the tray).
+        // Focus its main window instead of launching a second competing process.
+        let title = to_wide("JusYap");
+        let existing = unsafe { FindWindowW(std::ptr::null(), title.as_ptr()) };
+        if !existing.is_null() {
+            unsafe {
+                if IsIconic(existing) != 0 {
+                    ShowWindow(existing, SW_RESTORE);
+                } else {
+                    ShowWindow(existing, SW_SHOW);
+                }
+                SetForegroundWindow(existing);
+            }
+        }
+        unsafe {
+            windows_sys::Win32::Foundation::CloseHandle(handle);
+        }
+        std::process::exit(0);
+    }
+    Some(handle)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "windows")]
+    let _single_instance_guard = ensure_single_instance_or_focus();
+
     let app = tauri::Builder::default()
         .manage(AppState::new())
         .setup(|app| {
@@ -727,22 +770,54 @@ pub fn run() {
 
             let state = app.state::<AppState>();
 
-            // Open local SQLite database for optional history (off by default).
-            if let Ok(app_data) = handle.path().app_data_dir() {
-                let db_path = app_data.join("jusyap.sqlite3");
-                if let Ok(store) = storage::HistoryStore::open_path(&db_path) {
-                    let retention_days = state.history_retention_days.lock().map(|d| *d).unwrap_or(30);
+            // Open local SQLite database for Recent Transcripts + optional history (off by default).
+            // Never silently leave `history_store` as `None`: fall back to an in-memory store
+            // and notify the UI if disk SQLite cannot be opened on this machine.
+            let open_res: Result<storage::HistoryStore, String> = handle
+                .path()
+                .app_data_dir()
+                .map_err(|e| format!("Could not resolve app data directory: {e}"))
+                .and_then(|app_data| {
+                    let db_path = app_data.join("jusyap.sqlite3");
+                    storage::HistoryStore::open_path(&db_path)
+                        .map_err(|e| format!("Could not open {}: {e}", db_path.display()))
+                });
+
+            match open_res {
+                Ok(store) => {
+                    let retention_days =
+                        state.history_retention_days.lock().map(|d| *d).unwrap_or(30);
                     let now_ms = std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
                         .unwrap_or_default()
                         .as_millis() as i64;
                     let cutoff = now_ms - (retention_days as i64) * 86_400_000;
-                    let _ = store.prune_older_than(cutoff);
-                    let initial_recent = store.list_recent().unwrap_or_default();
+                    if let Err(err) = store.prune_older_than(cutoff) {
+                        eprintln!("[storage] History prune failed: {err}");
+                    }
+                    let initial_recent = match store.list_recent() {
+                        Ok(list) => list,
+                        Err(err) => {
+                            eprintln!("[storage] Initial recent load failed: {err}");
+                            Vec::new()
+                        }
+                    };
                     if let Ok(mut guard) = state.history_store.lock() {
                         *guard = Some(store);
                     }
                     sync_recent_to_tray_and_ui(&handle, initial_recent);
+                }
+                Err(err) => {
+                    eprintln!("[storage] {err} — falling back to in-memory session store");
+                    if let Ok(mem_store) = storage::HistoryStore::open_in_memory() {
+                        if let Ok(mut guard) = state.history_store.lock() {
+                            *guard = Some(mem_store);
+                        }
+                    }
+                    let _ = handle.emit(
+                        "recent://notice",
+                        format!("Storage degraded (in-memory only this session): {err}"),
+                    );
                 }
             }
 
@@ -865,15 +940,26 @@ pub fn run() {
                                     if let Some(store) = guard.as_ref() {
                                         // Always persist the newest 10 final transcripts locally so
                                         // nothing is ever lost when there is nowhere to insert.
-                                        let _ = store.record_recent(
+                                        if let Err(err) = store.record_recent(
                                             &text_owned,
                                             mode_owned.as_deref(),
                                             None,
                                             now_ms,
-                                        );
-                                        recent_snapshot = store.list_recent().ok();
+                                        ) {
+                                            eprintln!("[storage] Failed to record recent transcript: {err}");
+                                            let _ = ins_handle.emit(
+                                                "recent://notice",
+                                                format!("Could not save recent transcript: {err}"),
+                                            );
+                                        }
+                                        match store.list_recent() {
+                                            Ok(list) => recent_snapshot = Some(list),
+                                            Err(err) => {
+                                                eprintln!("[storage] Failed to list recent transcripts: {err}");
+                                            }
+                                        }
                                         if h_mode != storage::HistoryMode::Off {
-                                            let _ = store.record(
+                                            if let Err(err) = store.record(
                                                 h_mode,
                                                 &text_owned,
                                                 original_owned.as_deref(),
@@ -881,7 +967,9 @@ pub fn run() {
                                                 None,
                                                 None,
                                                 now_ms,
-                                            );
+                                            ) {
+                                                eprintln!("[storage] Failed to record history entry: {err}");
+                                            }
                                         }
                                     }
                                 }
