@@ -20,9 +20,10 @@ const EMPTY_SESSION: TransformSession = {
   message: null,
   error: null,
   can_replace: false,
+  is_deletion: false,
 };
 
-function phaseLabel(phase: TransformSession["phase"]): string {
+function phaseLabel(phase: TransformSession["phase"], isDeletion?: boolean): string {
   switch (phase) {
     case "capturing_selection":
       return "Capturing selection…";
@@ -35,9 +36,9 @@ function phaseLabel(phase: TransformSession["phase"]): string {
     case "processing_transformation":
       return "Transforming text…";
     case "preview_ready":
-      return "Review transformation";
+      return isDeletion ? "Confirm deletion" : "Review transformation";
     case "replacing_selection":
-      return "Replacing selection…";
+      return isDeletion ? "Deleting selection…" : "Replacing selection…";
     case "success":
       return "Done";
     case "error":
@@ -68,9 +69,9 @@ export function TransformApp({ initialSession }: TransformViewProps) {
 
   useEffect(() => {
     if (session.phase === "preview_ready") {
-      setViewTab("result");
+      setViewTab(session.is_deletion ? "original" : "result");
     }
-  }, [session.phase]);
+  }, [session.phase, session.is_deletion]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -199,8 +200,10 @@ export function TransformApp({ initialSession }: TransformViewProps) {
     session.phase === "processing_transformation" ||
     session.phase === "replacing_selection";
 
+  const isDeletionPreview = session.phase === "preview_ready" && Boolean(session.is_deletion);
+
   const dotColor =
-    session.phase === "recording_instruction" || session.phase === "error"
+    session.phase === "recording_instruction" || session.phase === "error" || isDeletionPreview
       ? "var(--jy-status-error)"
       : session.phase === "preview_ready" || session.phase === "success"
         ? "var(--jy-status-success)"
@@ -222,7 +225,9 @@ export function TransformApp({ initialSession }: TransformViewProps) {
               style={{ backgroundColor: dotColor }}
               className="h-2.5 w-2.5 rounded-full shrink-0"
             />
-            <span className="text-xs font-semibold truncate">{phaseLabel(session.phase)}</span>
+            <span className="text-xs font-semibold truncate">
+              {phaseLabel(session.phase, session.is_deletion)}
+            </span>
             {session.target_app_name ? (
               <span className="rounded-[var(--jy-radius-pill)] bg-[var(--jy-accent-soft)] border border-[var(--jy-border)] px-2 py-0.5 text-[10px] font-medium text-[var(--jy-accent-dark)] truncate">
                 {session.target_app_name}
@@ -290,38 +295,68 @@ export function TransformApp({ initialSession }: TransformViewProps) {
           ) : null}
 
           {session.phase === "preview_ready" ? (
-            <div className="space-y-2">
-              <div className="inline-flex rounded-[var(--jy-radius-pill)] border border-[var(--jy-border)] bg-[var(--jy-bg)] p-0.5 text-[11px]">
-                <button
-                  type="button"
-                  aria-pressed={viewTab === "result"}
-                  onClick={() => setViewTab("result")}
-                  className={`rounded-[var(--jy-radius-pill)] px-3 py-1 font-medium cursor-pointer ${
-                    viewTab === "result"
-                      ? "bg-[var(--jy-text-primary)] text-[var(--jy-surface)]"
-                      : "text-[var(--jy-text-secondary)]"
-                  }`}
+            isDeletionPreview ? (
+              <div className="space-y-2.5">
+                <div
+                  role="alert"
+                  className="rounded-[var(--jy-radius-md)] border border-[var(--jy-status-warning)]/45 bg-[var(--jy-status-warning)]/10 px-3 py-2.5 space-y-1"
                 >
-                  Result
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={viewTab === "original"}
-                  onClick={() => setViewTab("original")}
-                  className={`rounded-[var(--jy-radius-pill)] px-3 py-1 font-medium cursor-pointer ${
-                    viewTab === "original"
-                      ? "bg-[var(--jy-text-primary)] text-[var(--jy-surface)]"
-                      : "text-[var(--jy-text-secondary)]"
-                  }`}
-                >
-                  Original
-                </button>
+                  <p className="text-xs font-semibold text-[var(--jy-status-warning)]">
+                    Warning: this will delete your selected text
+                  </p>
+                  <p className="text-[11px] leading-relaxed text-[var(--jy-text-secondary)]">
+                    Your instruction asks to remove the entire selection. Nothing has been
+                    deleted yet — review the text below or click Cancel to keep it.
+                  </p>
+                </div>
+                <div className="space-y-1">
+                  <span className="text-[11px] font-medium text-[var(--jy-text-secondary)]">
+                    Text to be deleted
+                  </span>
+                  <div className="rounded-[var(--jy-radius-md)] border border-[var(--jy-status-error)]/30 bg-[var(--jy-bg)] p-3 max-h-36 overflow-y-auto whitespace-pre-wrap break-words leading-relaxed line-through decoration-[var(--jy-status-error)]/60 text-[var(--jy-text-secondary)]">
+                    {session.selected_text}
+                  </div>
+                </div>
+                {!session.can_replace ? (
+                  <p className="text-[11px] text-[var(--jy-text-muted)]">
+                    No original target window is active — delete the selection manually.
+                  </p>
+                ) : null}
               </div>
+            ) : (
+              <div className="space-y-2">
+                <div className="inline-flex rounded-[var(--jy-radius-pill)] border border-[var(--jy-border)] bg-[var(--jy-bg)] p-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    aria-pressed={viewTab === "result"}
+                    onClick={() => setViewTab("result")}
+                    className={`rounded-[var(--jy-radius-pill)] px-3 py-1 font-medium cursor-pointer ${
+                      viewTab === "result"
+                        ? "bg-[var(--jy-text-primary)] text-[var(--jy-surface)]"
+                        : "text-[var(--jy-text-secondary)]"
+                    }`}
+                  >
+                    Result
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={viewTab === "original"}
+                    onClick={() => setViewTab("original")}
+                    className={`rounded-[var(--jy-radius-pill)] px-3 py-1 font-medium cursor-pointer ${
+                      viewTab === "original"
+                        ? "bg-[var(--jy-text-primary)] text-[var(--jy-surface)]"
+                        : "text-[var(--jy-text-secondary)]"
+                    }`}
+                  >
+                    Original
+                  </button>
+                </div>
 
-              <div className="rounded-[var(--jy-radius-md)] border border-[var(--jy-border-subtle)] bg-[var(--jy-bg)] p-3 max-h-44 overflow-y-auto whitespace-pre-wrap break-words leading-relaxed">
-                {viewTab === "result" ? session.transformed_text : session.selected_text}
+                <div className="rounded-[var(--jy-radius-md)] border border-[var(--jy-border-subtle)] bg-[var(--jy-bg)] p-3 max-h-44 overflow-y-auto whitespace-pre-wrap break-words leading-relaxed">
+                  {viewTab === "result" ? session.transformed_text : session.selected_text}
+                </div>
               </div>
-            </div>
+            )
           ) : (
             <label className="block space-y-1">
               <span className="text-[11px] font-medium text-[var(--jy-text-secondary)]">
@@ -381,7 +416,7 @@ export function TransformApp({ initialSession }: TransformViewProps) {
                 onClick={() => void handleCopy()}
                 className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] bg-[var(--jy-surface)] px-3 py-1.5 text-[11px] font-medium hover:bg-[var(--jy-secondary)]/55 cursor-pointer"
               >
-                Copy
+                {isDeletionPreview ? "Copy original" : "Copy"}
               </button>
             ) : null}
           </div>
@@ -390,9 +425,13 @@ export function TransformApp({ initialSession }: TransformViewProps) {
             <button
               type="button"
               onClick={() => void handleReplace()}
-              className="rounded-[var(--jy-radius-sm)] bg-[var(--jy-text-primary)] text-[var(--jy-surface)] px-4 py-1.5 text-[11px] font-medium hover:opacity-90 cursor-pointer"
+              className={`rounded-[var(--jy-radius-sm)] px-4 py-1.5 text-[11px] font-medium hover:opacity-90 cursor-pointer ${
+                isDeletionPreview
+                  ? "bg-[var(--jy-status-error)] text-white"
+                  : "bg-[var(--jy-text-primary)] text-[var(--jy-surface)]"
+              }`}
             >
-              Replace
+              {isDeletionPreview ? "Delete selection" : "Replace"}
             </button>
           ) : null}
         </footer>

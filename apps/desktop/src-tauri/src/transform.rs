@@ -42,6 +42,8 @@ pub struct TransformSession {
     pub message: Option<String>,
     pub error: Option<String>,
     pub can_replace: bool,
+    #[serde(default)]
+    pub is_deletion: bool,
 }
 
 impl Default for TransformSession {
@@ -57,6 +59,7 @@ impl Default for TransformSession {
             message: None,
             error: None,
             can_replace: false,
+            is_deletion: false,
         }
     }
 }
@@ -473,6 +476,7 @@ pub fn run_transform_ai(app: &AppHandle, instruction: String) -> Result<String, 
         s.phase = TransformPhase::ProcessingTransformation;
         s.operation_id = Some(op_id.clone());
         s.instruction = trimmed_inst.clone();
+        s.is_deletion = false;
         s.error = None;
         s.message = None;
     });
@@ -504,22 +508,32 @@ pub fn run_transform_ai(app: &AppHandle, instruction: String) -> Result<String, 
         .request("transform.run", params, Duration::from_secs(35))
     {
         Ok(res) => {
+            let is_deletion = res
+                .get("is_deletion")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
             let transformed = res
                 .get("transformed_text")
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .to_string();
-            if transformed.trim().is_empty() {
+            if !is_deletion && transformed.trim().is_empty() {
                 let err = "AI returned an empty transformation.".to_string();
                 update_session(app, |s| {
                     s.phase = TransformPhase::Error;
+                    s.is_deletion = false;
                     s.error = Some(err.clone());
                 });
                 return Err(err);
             }
             update_session(app, |s| {
                 s.phase = TransformPhase::PreviewReady;
-                s.transformed_text = transformed.clone();
+                s.transformed_text = if is_deletion {
+                    String::new()
+                } else {
+                    transformed.clone()
+                };
+                s.is_deletion = is_deletion;
                 s.error = None;
                 s.message = None;
             });
@@ -530,6 +544,7 @@ pub fn run_transform_ai(app: &AppHandle, instruction: String) -> Result<String, 
             let msg = err.to_string();
             update_session(app, |s| {
                 s.phase = TransformPhase::Error;
+                s.is_deletion = false;
                 s.error = Some(msg.clone());
             });
             Err(msg)
@@ -539,17 +554,63 @@ pub fn run_transform_ai(app: &AppHandle, instruction: String) -> Result<String, 
 
 pub fn replace_selection(app: &AppHandle) -> Result<String, String> {
     let state = app.state::<AppState>();
-    let (target_hwnd, transformed) = {
+    let (target_hwnd, transformed, is_deletion) = {
         let guard = state.transform_session.lock().expect("transform mutex poisoned");
-        (guard.target_hwnd, guard.transformed_text.clone())
+        (
+            guard.target_hwnd,
+            guard.transformed_text.clone(),
+            guard.is_deletion,
+        )
     };
-    if transformed.trim().is_empty() {
+    if !is_deletion && transformed.trim().is_empty() {
         return Err("No transformed text available to replace.".to_string());
     }
 
     update_session(app, |s| {
         s.phase = TransformPhase::ReplacingSelection;
     });
+
+    if is_deletion {
+        let Some(hwnd) = target_hwnd else {
+            let msg = "No original target window — delete the selection manually.".to_string();
+            update_session(app, |s| {
+                s.phase = TransformPhase::PreviewReady;
+                s.message = Some(msg.clone());
+            });
+            return Err(msg);
+        };
+
+        hide_transform_window(app);
+        return match ClipboardTextInserter::delete_selection_in(hwnd) {
+            Ok(outcome) => {
+                let not_sent = outcome.strategy == InsertionStrategy::ClipboardOnly;
+                let msg = outcome
+                    .message
+                    .unwrap_or_else(|| "Deleted selection.".to_string());
+                if not_sent {
+                    update_session(app, |s| {
+                        s.phase = TransformPhase::PreviewReady;
+                        s.message = Some(msg.clone());
+                    });
+                    show_transform_window(app, Some(hwnd), true);
+                } else {
+                    update_session(app, |s| {
+                        *s = TransformSession::default();
+                    });
+                }
+                Ok(msg)
+            }
+            Err(err) => {
+                let msg = err.to_string();
+                update_session(app, |s| {
+                    s.phase = TransformPhase::PreviewReady;
+                    s.error = Some(msg.clone());
+                });
+                show_transform_window(app, Some(hwnd), true);
+                Err(msg)
+            }
+        };
+    }
 
     let Some(hwnd) = target_hwnd else {
         let mut cb = arboard::Clipboard::new().map_err(|e| format!("clipboard open: {e}"))?;

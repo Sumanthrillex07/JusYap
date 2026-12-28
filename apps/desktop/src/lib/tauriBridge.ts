@@ -92,6 +92,7 @@ export interface TransformSession {
   message: string | null;
   error: string | null;
   can_replace: boolean;
+  is_deletion?: boolean;
 }
 
 export interface WidgetPreferences {

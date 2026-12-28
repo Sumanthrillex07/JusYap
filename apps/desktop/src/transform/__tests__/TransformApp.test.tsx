@@ -75,4 +75,24 @@ describe("TransformApp", () => {
     expect(screen.getByRole("img", { name: /microphone input waveform/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
   });
+
+  it("shows an explicit deletion warning and Delete selection action when AI flags is_deletion", () => {
+    render(
+      <TransformApp
+        initialSession={{
+          ...previewSession,
+          instruction: "Scratch this whole sentence.",
+          transformed_text: "",
+          is_deletion: true,
+        }}
+      />,
+    );
+
+    expect(screen.getByText("Confirm deletion")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(/delete your selected text/i);
+    expect(screen.getByText("Send me the report today. I need it.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy original" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete selection" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Replace" })).not.toBeInTheDocument();
+  });
 });

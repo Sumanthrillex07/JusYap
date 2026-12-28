@@ -132,15 +132,79 @@ def test_transform_supports_gemini_anthropic_and_explicit_fallback_only() -> Non
 def test_transform_rejects_empty_text_instruction_and_empty_ai_response() -> None:
     def empty_handler(request: httpx.Request) -> httpx.Response:
         del request
-        return httpx.Response(200, json={"choices": [{"message": {"content": "   "}}]})
+        return httpx.Response(
+            200,
+            json={"choices": [{"finish_reason": "stop", "message": {"content": "   "}}]},
+        )
 
     client = httpx.Client(transport=httpx.MockTransport(empty_handler))
     with pytest.raises(ValueError):
         transform_with_provider(_req(text="  "), provider_id="groq", api_key="k", client=client)
     with pytest.raises(ValueError):
         transform_with_provider(_req(instruction="  "), provider_id="groq", api_key="k", client=client)
-    with pytest.raises(Exception):
+    with pytest.raises(Exception, match=r"empty response.*finish_reason=stop"):
         transform_with_provider(_req(), provider_id="groq", api_key="k", client=client)
+
+
+def test_transform_distinguishes_delete_all_from_reasoning_exhaustion_and_content_filter() -> None:
+    captured_payload: dict[str, object] = {}
+
+    def delete_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal captured_payload
+        captured_payload = json.loads(request.content.decode("utf-8"))
+        return httpx.Response(
+            200,
+            json={"choices": [{"finish_reason": "stop", "message": {"content": "<DELETE_ALL>"}}]},
+        )
+
+    del_res = transform_with_provider(
+        _req("Delete me.", "Scratch this whole sentence."),
+        provider_id="groq",
+        api_key="k",
+        client=httpx.Client(transport=httpx.MockTransport(delete_handler)),
+    )
+    assert del_res.is_deletion is True
+    assert del_res.transformed_text == ""
+    assert captured_payload.get("reasoning_effort") == "low"
+    assert int(captured_payload["max_tokens"]) >= 1024  # type: ignore[arg-type]
+
+    def exhausted_handler(request: httpx.Request) -> httpx.Response:
+        del request
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "finish_reason": "length",
+                        "message": {"content": None, "reasoning": "thinking..."},
+                    }
+                ],
+                "usage": {"completion_tokens_details": {"reasoning_tokens": 1024}},
+            },
+        )
+
+    with pytest.raises(Exception, match=r"ran out of token budget.*1024 reasoning tokens"):
+        transform_with_provider(
+            _req(),
+            provider_id="groq",
+            api_key="k",
+            client=httpx.Client(transport=httpx.MockTransport(exhausted_handler)),
+        )
+
+    def blocked_handler(request: httpx.Request) -> httpx.Response:
+        del request
+        return httpx.Response(
+            200,
+            json={"choices": [{"finish_reason": "content_filter", "message": {"content": ""}}]},
+        )
+
+    with pytest.raises(Exception, match=r"blocked the response.*content_filter"):
+        transform_with_provider(
+            _req(),
+            provider_id="groq",
+            api_key="k",
+            client=httpx.Client(transport=httpx.MockTransport(blocked_handler)),
+        )
 
 
 def test_ipc_transform_run_validates_params() -> None:

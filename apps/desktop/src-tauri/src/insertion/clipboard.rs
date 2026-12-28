@@ -448,6 +448,63 @@ impl ClipboardTextInserter {
         }
     }
 
+    /// Delete the active selection in `target_hwnd` by refocusing it and sending Backspace.
+    /// Does not touch the user's clipboard.
+    pub fn delete_selection_in(target_hwnd: isize) -> Result<InsertionOutcome, InsertionError> {
+        #[cfg(target_os = "windows")]
+        {
+            use windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_BACK;
+            use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsWindow};
+
+            let target = target_hwnd as windows_sys::Win32::Foundation::HWND;
+            if target.is_null() || unsafe { IsWindow(target) } == 0 {
+                return Ok(InsertionOutcome {
+                    strategy: InsertionStrategy::ClipboardOnly,
+                    message: Some(
+                        "Target window closed — nothing was deleted.".to_string(),
+                    ),
+                });
+            }
+
+            let focused = Self::focus_window(target);
+            if !focused || unsafe { GetForegroundWindow() } != target {
+                return Ok(InsertionOutcome {
+                    strategy: InsertionStrategy::ClipboardOnly,
+                    message: Some(
+                        "Could not refocus original app — select and press Backspace.".to_string(),
+                    ),
+                });
+            }
+
+            if Self::is_target_blocked_by_uipi(target) {
+                return Ok(InsertionOutcome {
+                    strategy: InsertionStrategy::ClipboardOnly,
+                    message: Some(
+                        "App runs as Admin — press Backspace manually to delete.".to_string(),
+                    ),
+                });
+            }
+
+            Self::release_held_modifiers();
+            Self::send_key(VK_BACK, false, false)?;
+            thread::sleep(Duration::from_millis(12));
+            Self::send_key(VK_BACK, true, false)?;
+
+            Ok(InsertionOutcome {
+                strategy: InsertionStrategy::ClipboardPaste,
+                message: Some("Deleted selection.".to_string()),
+            })
+        }
+
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = target_hwnd;
+            Err(InsertionError::Failed(
+                "Selection deletion is not implemented for this OS yet.".to_string(),
+            ))
+        }
+    }
+
     pub fn insert_into(
         &self,
         text: &str,

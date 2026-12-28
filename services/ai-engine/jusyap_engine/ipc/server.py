@@ -736,6 +736,7 @@ class EngineServer:
                 "provider_id": res.provider_id,
                 "model_id": res.model_id,
                 "used_fallback": res.used_fallback,
+                "is_deletion": res.is_deletion,
             },
         )
 
