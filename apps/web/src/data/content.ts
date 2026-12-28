@@ -6,6 +6,7 @@ export const LINKS = {
   downloadWindowsMsi:
     "https://github.com/Sumanthrillex07/JusYap/releases/download/v0.1.11/JusYap_0.1.11_x64_en-US.msi",
   license: "https://github.com/Sumanthrillex07/JusYap/blob/main/LICENSE",
+  contactEmail: "sumanthrillex07@gmail.com",
 } as const;
 
 export interface DemoPreset {
@@ -253,6 +254,6 @@ export const FAQS: ReadonlyArray<{ q: string; a: string }> = [
   },
   {
     q: "Is it really free? How do I get started?",
-    a: "Yes — JusYap is free and open source with no subscription. Download the installer, add your own Groq or OpenAI key right inside the app (stored safely on your device), press your shortcut, and start yapping.",
+    a: "Yes — JusYap is free with no subscription. Download the installer, add your own Groq or OpenAI key right inside the app (stored safely on your device), press your shortcut, and start yapping.",
   },
 ];

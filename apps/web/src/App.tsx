@@ -185,7 +185,7 @@ export function App() {
                   <p className="text-xs text-[#858585] flex flex-wrap items-center gap-x-4 gap-y-1">
                     <span>No account needed</span>
                     <span>·</span>
-                    <span>Open source &amp; free</span>
+                    <span>Free to use</span>
                     <span>·</span>
                     <span>macOS &amp; Linux coming soon</span>
                   </p>
@@ -570,7 +570,7 @@ export function App() {
             <div className="space-y-3 max-w-xs">
               <JusYapLogo />
               <p className="text-sm text-[#666660] leading-relaxed">
-                Free, open-source voice-to-text for people with a lot to say.
+                Free voice-to-text for people with a lot to say.
               </p>
             </div>
 
@@ -595,10 +595,26 @@ export function App() {
                 </ul>
               </div>
               <div className="space-y-3">
-                <p className="font-display font-semibold text-[#171717]">Open Source</p>
+                <p className="font-display font-semibold text-[#171717]">Contact</p>
                 <ul className="space-y-2 text-[#666660]">
-                  <li><a href={LINKS.github} target="_blank" rel="noreferrer" className="hover:text-[#171717]">GitHub</a></li>
-                  <li><a href={LINKS.license} target="_blank" rel="noreferrer" className="hover:text-[#171717]">Apache 2.0 License</a></li>
+                  <li>
+                    <a
+                      href={`mailto:${LINKS.contactEmail}`}
+                      className="hover:text-[#171717] transition-colors"
+                    >
+                      {LINKS.contactEmail}
+                    </a>
+                  </li>
+                  <li>
+                    <a
+                      href={LINKS.github}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="hover:text-[#171717] transition-colors"
+                    >
+                      GitHub
+                    </a>
+                  </li>
                 </ul>
               </div>
             </div>
@@ -607,7 +623,7 @@ export function App() {
           <div className="border-t border-[#E4E1D7]">
             <div className="mx-auto max-w-6xl px-5 sm:px-6 py-5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#858585]">
               <span>Made for people with a lot to say.</span>
-              <span>© {new Date().getFullYear()} jusyap · Open source</span>
+              <span>© {new Date().getFullYear()} jusyap</span>
             </div>
           </div>
         </footer>
