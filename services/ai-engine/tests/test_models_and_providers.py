@@ -127,11 +127,17 @@ def test_whisper_cpp_and_registry_report_honest_metadata() -> None:
     ]
 
 
-def test_model_manager_downloads_ggml_and_detects_checksum_mismatch(tmp_path: Path) -> None:
+def test_model_manager_downloads_ggml_and_detects_checksum_mismatch(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import hashlib
     import zipfile
 
     from jusyap_engine.models import manager as mgr_mod
+
+    # Simulate Windows x64 when CI runs this unit test on Linux.
+    monkeypatch.setattr(mgr_mod.os, "name", "nt")
 
     # Create a fake whisper-cli.exe inside a zip and verify SHA-256 checking.
     zip_buf = io.BytesIO()
