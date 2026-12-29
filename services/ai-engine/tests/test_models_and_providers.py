@@ -125,3 +125,65 @@ def test_whisper_cpp_and_registry_report_honest_metadata() -> None:
         "openai_whisper",
         "groq_whisper",
     ]
+
+
+def test_model_manager_downloads_ggml_and_detects_checksum_mismatch(tmp_path: Path) -> None:
+    import hashlib
+    import zipfile
+
+    from jusyap_engine.models import manager as mgr_mod
+
+    # Create a fake whisper-cli.exe inside a zip and verify SHA-256 checking.
+    zip_buf = io.BytesIO()
+    with zipfile.ZipFile(zip_buf, "w") as zf:
+        zf.writestr("Release/whisper-cli.exe", b"MZ-fake-cli")
+        zf.writestr("Release/ggml.dll", b"dll")
+        zf.writestr("../../evil.txt", b"should-skip")
+    zip_bytes = zip_buf.getvalue()
+    real_sha = hashlib.sha256(zip_bytes).hexdigest()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if str(request.url).endswith(".zip"):
+            return httpx.Response(200, content=zip_bytes)
+        return httpx.Response(
+            200,
+            headers={"content-length": "12"},
+            content=b"ggml-weights",
+        )
+
+    mgr = ModelManager(models_dir=tmp_path)
+    old_sha = mgr_mod.WHISPER_CPP_WIN_X64_SHA256
+    try:
+        # Wrong SHA-256 must abort safely.
+        mgr_mod.WHISPER_CPP_WIN_X64_SHA256 = "0" * 64
+        with pytest.raises(RuntimeError, match="checksum mismatch"):
+            mgr.download_model(
+                "tiny",
+                client=httpx.Client(transport=httpx.MockTransport(handler)),
+            )
+        assert not (tmp_path / "ggml-tiny.bin").exists()
+
+        # Valid SHA-256 extracts runtime + downloads GGML atomically with progress events.
+        events: list[dict[str, object]] = []
+        mgr_mod.WHISPER_CPP_WIN_X64_SHA256 = real_sha
+        out = mgr.download_model(
+            "tiny",
+            on_progress=events.append,
+            client=httpx.Client(transport=httpx.MockTransport(handler)),
+        )
+        assert out == tmp_path / "ggml-tiny.bin"
+        assert out.read_bytes() == b"ggml-weights"
+        assert (tmp_path / "bin" / "whisper-cli.exe").is_file()
+        assert not (tmp_path / "evil.txt").exists()
+        assert events[-1]["status"] == "completed"
+        assert any(e["status"] == "installing_runtime" for e in events)
+        assert any(e["status"] == "downloading" for e in events)
+
+        listing = mgr.list_models()
+        tiny = next(m for m in listing["models"] if m["model_id"] == "tiny")
+        assert tiny["installed"] is True
+        assert tiny["provider_id"] == "whisper_cpp"
+        assert mgr.delete_model("tiny") is True
+        assert not out.exists()
+    finally:
+        mgr_mod.WHISPER_CPP_WIN_X64_SHA256 = old_sha

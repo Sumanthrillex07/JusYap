@@ -309,6 +309,7 @@ export const desktopApi = {
     invokeCommand<DictionaryImportResult>("import_dictionary_entries", { entries }),
   exportDictionaryEntries: () =>
     invokeCommand<string>("export_dictionary_entries"),
+  openLogsFolder: () => invokeCommand<string>("open_logs_folder"),
   checkForUpdates: (channel: "stable" | "beta" = "stable") =>
     invokeCommand<UpdateInfo>("check_for_updates", { channel }),
   installUpdate: (channel: "stable" | "beta" = "stable") =>

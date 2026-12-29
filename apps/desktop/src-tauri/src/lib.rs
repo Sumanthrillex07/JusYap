@@ -11,6 +11,7 @@ pub mod context;
 pub mod credentials;
 pub mod insertion;
 pub mod ipc;
+pub mod logging;
 pub mod shortcuts;
 pub mod state;
 pub mod storage;
@@ -376,24 +377,29 @@ async fn test_transcription_provider(
 }
 
 #[tauri::command]
-fn set_provider_api_key(
-    state: State<'_, AppState>,
+async fn set_provider_api_key(
+    app: tauri::AppHandle,
     provider_id: String,
     api_key: String,
 ) -> Result<bool, String> {
-    credentials::set_api_key(&provider_id, &api_key)?;
-    // When the user saves a Groq or OpenAI key, default transcription to that cloud
-    // Whisper provider immediately so voice-to-text works with zero extra clicks.
-    if provider_id == "groq" || provider_id == "groq_whisper" {
-        if let Ok(mut p) = state.transcription_provider.lock() {
-            *p = "groq_whisper".to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        credentials::set_api_key(&provider_id, &api_key)?;
+        let state = app.state::<AppState>();
+        // When the user saves a Groq or OpenAI key, default transcription to that cloud
+        // Whisper provider immediately so voice-to-text works with zero extra clicks.
+        if provider_id == "groq" || provider_id == "groq_whisper" {
+            if let Ok(mut p) = state.transcription_provider.lock() {
+                *p = "groq_whisper".to_string();
+            }
+        } else if provider_id == "openai" || provider_id == "openai_whisper" {
+            if let Ok(mut p) = state.transcription_provider.lock() {
+                *p = "openai_whisper".to_string();
+            }
         }
-    } else if provider_id == "openai" || provider_id == "openai_whisper" {
-        if let Ok(mut p) = state.transcription_provider.lock() {
-            *p = "openai_whisper".to_string();
-        }
-    }
-    Ok(true)
+        Ok(true)
+    })
+    .await
+    .map_err(|e| format!("Credential task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -696,6 +702,21 @@ fn export_dictionary_entries(state: State<'_, AppState>) -> Result<String, Strin
 }
 
 #[tauri::command]
+fn open_logs_folder(app: tauri::AppHandle) -> Result<String, String> {
+    let dir = match logging::log_dir() {
+        Some(d) => d.to_path_buf(),
+        None => {
+            let app_data = app
+                .path()
+                .app_data_dir()
+                .map_err(|e| format!("Could not resolve app data directory: {e}"))?;
+            logging::init_log_dir(&app_data)
+        }
+    };
+    logging::open_folder(&dir)
+}
+
+#[tauri::command]
 fn set_enhancement_preferences(
     state: State<'_, AppState>,
     enabled: bool,
@@ -771,6 +792,31 @@ pub fn run() {
             shortcuts::init_global_shortcuts(&handle)?;
 
             let state = app.state::<AppState>();
+
+            // Initialize rotating local diagnostic log (`<app_data_dir>/logs/jusyap.log`).
+            if let Ok(app_data) = handle.path().app_data_dir() {
+                logging::init_log_dir(&app_data);
+                let enabled = state.diagnostic_logging.lock().map(|d| *d).unwrap_or(true);
+                logging::write_log(
+                    enabled,
+                    "app",
+                    &format!(
+                        "Started JusYap v{} ({}/{})",
+                        env!("CARGO_PKG_VERSION"),
+                        std::env::consts::OS,
+                        std::env::consts::ARCH
+                    ),
+                );
+            }
+
+            let log_handle = handle.clone();
+            state.supervisor.set_log_callback(Arc::new(move |line| {
+                let enabled = log_handle
+                    .try_state::<AppState>()
+                    .and_then(|s| s.diagnostic_logging.lock().ok().map(|d| *d))
+                    .unwrap_or(true);
+                logging::write_log(enabled, "engine", line);
+            }));
 
             // Open local SQLite database for Recent Transcripts + optional history (off by default).
             // Never silently leave `history_store` as `None`: fall back to an in-memory store
@@ -1079,7 +1125,19 @@ pub fn run() {
                     }
                 });
                 let s = state_handle.state::<AppState>();
-                let _ = state_handle.emit("engine://state", s.supervisor.status());
+                let status = s.supervisor.status();
+                let log_enabled = s.diagnostic_logging.lock().map(|d| *d).unwrap_or(true);
+                logging::write_log(
+                    log_enabled,
+                    "lifecycle",
+                    &format!(
+                        "state={:?} mode={} err={}",
+                        status.state,
+                        status.launch_mode,
+                        status.last_error.as_deref().unwrap_or("none")
+                    ),
+                );
+                let _ = state_handle.emit("engine://state", status);
             }));
 
             // Spawn Python AI engine sidecar off the UI thread so startup stays fast.
@@ -1112,6 +1170,9 @@ pub fn run() {
                     if minimize {
                         api.prevent_close();
                         let _ = window.hide();
+                    } else {
+                        // Hidden `widget`/`transform` windows would otherwise keep the app alive.
+                        window.app_handle().exit(0);
                     }
                 }
             }
@@ -1173,6 +1234,7 @@ pub fn run() {
             delete_dictionary_entry,
             import_dictionary_entries,
             export_dictionary_entries,
+            open_logs_folder,
             updater::check_for_updates,
             updater::install_update
         ])
@@ -1180,7 +1242,7 @@ pub fn run() {
         .expect("error while building JusYap desktop application");
 
     app.run(|app_handle, event| {
-        if let RunEvent::ExitRequested { .. } | RunEvent::Exit = event {
+        if let RunEvent::Exit = event {
             if let Some(state) = app_handle.try_state::<AppState>() {
                 state.supervisor.shutdown();
             }

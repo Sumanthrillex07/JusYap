@@ -162,6 +162,12 @@ export function App() {
   const [outputLanguage, setOutputLanguage] = useState("auto");
   const [modelCatalog, setModelCatalog] = useState<ModelListResult | null>(null);
   const [sttMessage, setSttMessage] = useState<string | null>(null);
+  const [downloadingModel, setDownloadingModel] = useState<{
+    id: string;
+    percent: number;
+    status: string;
+  } | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
   const [enhancementEnabled, setEnhancementEnabled] = useState(true);
   const [primaryEnhProvider, setPrimaryEnhProvider] = useState("groq");
   const [fallbackEnhProvider, setFallbackEnhProvider] = useState<string>("");
@@ -282,15 +288,32 @@ export function App() {
           const status = String(ev.payload.status ?? "");
           const modelId = String(ev.payload.model_id ?? "");
           const pct = Number(ev.payload.percent ?? 0);
+          const errDetail = ev.payload.error ? String(ev.payload.error) : "";
           if (status === "completed") {
+            setDownloadingModel(null);
+            setDownloadError(null);
             setSttMessage(`Downloaded '${modelId}'. Click "Use Model" to activate it.`);
             void handleRefreshModels();
           } else if (status === "failed") {
-            setSttMessage(`Download failed for '${modelId}'.`);
+            setDownloadingModel(null);
+            setDownloadError(
+              errDetail
+                ? `Download failed for '${modelId}': ${errDetail}`
+                : `Download failed for '${modelId}'.`,
+            );
+            setSttMessage(null);
           } else if (status === "cancelled") {
+            setDownloadingModel(null);
+            setDownloadError(null);
             setSttMessage(`Download cancelled for '${modelId}'.`);
           } else {
-            setSttMessage(`Downloading '${modelId}' (${Math.round(pct)}%)…`);
+            setDownloadError(null);
+            setDownloadingModel({ id: modelId, percent: Math.round(pct), status });
+            setSttMessage(
+              status === "installing_runtime"
+                ? "Installing lightweight whisper.cpp runtime (~4 MB)…"
+                : `Downloading '${modelId}' (${Math.round(pct)}%)…`,
+            );
           }
         } else if (ev.event === "recording.stopped") {
           setActiveOpId(null);
@@ -1599,12 +1622,29 @@ export function App() {
                               <button
                                 type="button"
                                 onClick={() => {
+                                  setDownloadError(null);
                                   setSttMessage(`Loading '${m.model_id}'…`);
                                   void desktopApi
                                     .loadModel(m.model_id)
-                                    .then(() => setSttMessage(`Active model: '${m.model_id}'.`))
+                                    .then((res) => {
+                                      const nextProvider =
+                                        typeof res.provider_id === "string" && res.provider_id
+                                          ? res.provider_id
+                                          : "whisper_cpp";
+                                      setTranscriptionProvider(nextProvider);
+                                      void desktopApi.setTranscriptionPreferences(
+                                        nextProvider,
+                                        spokenLanguage,
+                                        outputLanguage,
+                                      );
+                                      setSttMessage(
+                                        `Active offline model: '${m.model_id}' (${nextProvider}).`,
+                                      );
+                                    })
                                     .catch((err) =>
-                                      setSttMessage(err instanceof Error ? err.message : String(err)),
+                                      setDownloadError(
+                                        err instanceof Error ? err.message : String(err),
+                                      ),
                                     );
                                 }}
                                 className="rounded-[var(--jy-radius-sm)] bg-[var(--jy-text-primary)] text-[var(--jy-surface)] px-3 py-1 text-[11px] font-medium cursor-pointer"
@@ -1619,11 +1659,30 @@ export function App() {
                                 Delete
                               </button>
                             </>
+                          ) : downloadingModel?.id === m.model_id ? (
+                            <div className="flex items-center gap-2">
+                              <span className="font-code text-[11px] text-[var(--jy-accent-dark)]">
+                                {downloadingModel.status === "installing_runtime"
+                                  ? "Runtime…"
+                                  : `${downloadingModel.percent}%`}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => void desktopApi.cancelModelDownload(m.model_id)}
+                                className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] px-3 py-1 text-[11px] cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            </div>
                           ) : (
                             <button
                               type="button"
-                              onClick={() => void handleDownloadModel(m.model_id)}
-                              className="rounded-[var(--jy-radius-sm)] bg-[var(--jy-text-primary)] text-[var(--jy-surface)] px-3 py-1 text-[11px] font-medium cursor-pointer"
+                              disabled={downloadingModel !== null}
+                              onClick={() => {
+                                setDownloadError(null);
+                                void handleDownloadModel(m.model_id);
+                              }}
+                              className="rounded-[var(--jy-radius-sm)] bg-[var(--jy-text-primary)] text-[var(--jy-surface)] px-3 py-1 text-[11px] font-medium disabled:opacity-45 cursor-pointer"
                             >
                               Download (~{Math.round(m.size_bytes / 1_000_000)} MB)
                             </button>
@@ -1640,6 +1699,14 @@ export function App() {
 
                 {sttMessage ? (
                   <p className="text-xs text-[var(--jy-text-secondary)]">{sttMessage}</p>
+                ) : null}
+                {downloadError ? (
+                  <p
+                    role="alert"
+                    className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-status-error)]/35 bg-[var(--jy-status-error)]/10 px-3 py-2 text-xs text-[var(--jy-status-error)]"
+                  >
+                    {downloadError}
+                  </p>
                 ) : null}
               </section>
             </div>
@@ -2196,7 +2263,21 @@ export function App() {
                     >
                       Restart Engine
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void desktopApi.openLogsFolder().catch((err) => {
+                          setUpdateError(err instanceof Error ? err.message : String(err));
+                        });
+                      }}
+                      className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] bg-[var(--jy-bg)] px-3.5 py-1.5 text-xs font-medium hover:bg-[var(--jy-secondary)]/55 cursor-pointer"
+                    >
+                      Open Logs Folder
+                    </button>
                   </div>
+                  <p className="text-[11px] text-[var(--jy-text-muted)]">
+                    Local log file only (<code className="font-code">jusyap.log</code>) — no API keys, audio, or transcripts are recorded.
+                  </p>
                 </div>
               </details>
             ) : null}

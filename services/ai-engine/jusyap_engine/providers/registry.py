@@ -23,9 +23,10 @@ class TranscriptionProviderMeta:
 
 def list_transcription_providers(
     faster_whisper: FasterWhisperProvider | None = None,
+    whisper_cpp: WhisperCppProvider | None = None,
 ) -> list[dict[str, Any]]:
     fw = faster_whisper or FasterWhisperProvider()
-    wc = WhisperCppProvider()
+    wc = whisper_cpp or WhisperCppProvider()
 
     entries = [
         TranscriptionProviderMeta(

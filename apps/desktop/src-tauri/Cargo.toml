@@ -1,6 +1,6 @@
 [package]
 name = "jusyap-desktop"
-version = "0.1.16"
+version = "0.1.17"
 description = "JusYap — Voice-first AI desktop productivity application"
 license = "Apache-2.0"
 edition = "2021"

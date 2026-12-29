@@ -23,6 +23,7 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 pub type EventCallback = Arc<dyn Fn(EventEnvelope) + Send + Sync>;
 pub type StateCallback = Arc<dyn Fn(EngineLifecycleState) + Send + Sync>;
+pub type LogCallback = Arc<dyn Fn(&str) + Send + Sync>;
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -74,6 +75,7 @@ pub struct EngineSupervisor {
     shutting_down: Arc<AtomicBool>,
     event_cb: Mutex<Option<EventCallback>>,
     state_cb: Mutex<Option<StateCallback>>,
+    log_cb: Mutex<Option<LogCallback>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -220,6 +222,7 @@ impl EngineSupervisor {
             shutting_down: Arc::new(AtomicBool::new(false)),
             event_cb: Mutex::new(None),
             state_cb: Mutex::new(None),
+            log_cb: Mutex::new(None),
         }
     }
 
@@ -231,6 +234,12 @@ impl EngineSupervisor {
 
     pub fn set_state_callback(&self, cb: StateCallback) {
         if let Ok(mut guard) = self.state_cb.lock() {
+            *guard = Some(cb);
+        }
+    }
+
+    pub fn set_log_callback(&self, cb: LogCallback) {
+        if let Ok(mut guard) = self.log_cb.lock() {
             *guard = Some(cb);
         }
     }
@@ -320,6 +329,7 @@ impl EngineSupervisor {
         // Reader thread for stderr diagnostics (never mixed into stdout IPC).
         if let Some(err_stream) = stderr {
             let inner_err_ref = Arc::clone(&self.inner);
+            let log_cb = self.log_cb.lock().ok().and_then(|g| g.clone());
             thread::Builder::new()
                 .name("jusyap-engine-stderr".to_string())
                 .spawn(move || {
@@ -328,6 +338,9 @@ impl EngineSupervisor {
                         eprintln!("[engine stderr] {line}");
                         let trimmed = line.trim();
                         if !trimmed.is_empty() {
+                            if let Some(cb) = log_cb.as_ref() {
+                                cb(trimmed);
+                            }
                             if let Ok(mut guard) = inner_err_ref.lock() {
                                 if guard.recent_stderr.len() >= 5 {
                                     guard.recent_stderr.pop_front();
@@ -488,11 +501,20 @@ impl EngineSupervisor {
     }
 
     pub fn shutdown(&self) {
+        let has_process = self
+            .inner
+            .lock()
+            .map(|g| g.child.is_some() || g.stdin.is_some())
+            .unwrap_or(false);
+        if !has_process {
+            return;
+        }
+
         self.shutting_down.store(true, Ordering::SeqCst);
         self.set_state(EngineLifecycleState::ShuttingDown, None);
 
-        // Best-effort graceful RPC shutdown first.
-        let _ = self.request("engine.shutdown", BTreeMap::new(), Duration::from_secs(2));
+        // Best-effort graceful RPC shutdown with a short cap so closing never freezes the UI.
+        let _ = self.request("engine.shutdown", BTreeMap::new(), Duration::from_millis(400));
 
         let child_opt = {
             let mut guard = self.inner.lock().expect("supervisor mutex poisoned");
@@ -502,12 +524,12 @@ impl EngineSupervisor {
         };
 
         if let Some(mut child) = child_opt {
-            let deadline = std::time::Instant::now() + Duration::from_secs(2);
+            let deadline = std::time::Instant::now() + Duration::from_millis(400);
             loop {
                 match child.try_wait() {
                     Ok(Some(_)) => break,
                     Ok(None) if std::time::Instant::now() < deadline => {
-                        thread::sleep(Duration::from_millis(50));
+                        thread::sleep(Duration::from_millis(25));
                     }
                     _ => {
                         let _ = child.kill();

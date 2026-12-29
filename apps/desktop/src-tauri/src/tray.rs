@@ -198,8 +198,6 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<TrayHandles> {
                     let _ = app_clone.emit("engine://state", state.supervisor.status());
                 });
             } else if id == "quit" {
-                let state = app.state::<AppState>();
-                state.supervisor.shutdown();
                 app.exit(0);
             } else if let Some(mode) = id.strip_prefix("mode:") {
                 let state = app.state::<AppState>();

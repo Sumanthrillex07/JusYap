@@ -74,6 +74,7 @@ from jusyap_engine.transcription.faster_whisper_provider import (
     FasterWhisperProvider,
     TranscriptionCancelledError,
 )
+from jusyap_engine.transcription.whisper_cpp_provider import WhisperCppProvider
 
 logger = logging.getLogger(__name__)
 
@@ -98,6 +99,7 @@ class EngineServer:
         self._cancelled_operations: set[str] = set()
         self._client_info: dict[str, object] = {}
         self._stt = FasterWhisperProvider()
+        self._whisper_cpp = WhisperCppProvider(models_dir=self._stt.models_dir)
         self._model_manager = ModelManager(models_dir=self._stt.models_dir)
         self._recorder = SoundDeviceRecorder(
             on_level=self._on_audio_level,
@@ -396,12 +398,30 @@ class EngineServer:
                 "model.load requires string 'model_id'",
                 recoverable=True,
             )
+        ggml_path = self._model_manager.ggml_model_path(model_id)
+        if ggml_path and ggml_path.is_file() and self._whisper_cpp.resolved_binary():
+            try:
+                self._whisper_cpp.load(model_id, ggml_path)
+            except Exception as exc:
+                return error_response(
+                    req.id,
+                    ErrorCode.MODEL_LOAD_FAILED,
+                    f"Failed to load whisper.cpp model '{model_id}': {exc}",
+                )
+            self.emit_event(
+                EventName.MODEL_LOADED,
+                {"provider_id": self._whisper_cpp.provider_id, "model_id": model_id},
+            )
+            return ok_response(
+                req.id, {"provider_id": self._whisper_cpp.provider_id, "model_id": model_id}
+            )
+
         if not self._stt.is_available():
             return error_response(
                 req.id,
-                ErrorCode.PROVIDER_UNAVAILABLE,
-                "faster-whisper is not installed in the engine environment.",
-                recoverable=False,
+                ErrorCode.MODEL_NOT_INSTALLED,
+                f"Local model '{model_id}' is not downloaded yet. Click Download in Settings → Transcription.",
+                recoverable=True,
             )
         try:
             self._stt.load(model_id, local_files_only=not allow_download)
@@ -424,8 +444,9 @@ class EngineServer:
         if isinstance(custom_dir, str) and custom_dir:
             self._model_manager.set_models_dir(Path(custom_dir))
             self._stt.models_dir = Path(custom_dir)
+            self._whisper_cpp.models_dir = Path(custom_dir)
         data = self._model_manager.list_models()
-        data["providers"] = list_transcription_providers(self._stt)
+        data["providers"] = list_transcription_providers(self._stt, self._whisper_cpp)
         data["enhancement_providers"] = list_enhancement_provider_specs()
         return ok_response(req.id, data)
 
@@ -457,14 +478,8 @@ class EngineServer:
                 )
             except Exception as exc:
                 logger.warning("Model download failed for '%s': %s", model_id, exc)
-                self.emit_event(
-                    EventName.ENGINE_ERROR,
-                    {
-                        "code": ErrorCode.MODEL_DOWNLOAD_FAILED.value,
-                        "message": str(exc),
-                        "recoverable": True,
-                    },
-                )
+                # Do NOT emit global `engine.error`: a failed model download should stay
+                # scoped to Transcription → Local Models instead of turning General/Voice red.
 
         threading.Thread(target=_worker, name=f"jusyap-dl-{model_id}", daemon=True).start()
         return ok_response(req.id, {"model_id": model_id, "started": True})
@@ -492,6 +507,8 @@ class EngineServer:
             )
         if self._stt.loaded_model_id == model_id:
             self._stt.unload()
+        if self._whisper_cpp.loaded_model_id == model_id:
+            self._whisper_cpp.unload()
         try:
             deleted = self._model_manager.delete_model(model_id)
         except ValueError as exc:
@@ -523,18 +540,15 @@ class EngineServer:
             result["provider_id"] = provider_id
             return ok_response(req.id, result)
         if provider_id == "whisper_cpp":
-            from jusyap_engine.transcription.whisper_cpp_provider import WhisperCppProvider
-
-            wc = WhisperCppProvider()
-            ok = wc.is_available()
+            ok = self._whisper_cpp.is_available()
             return ok_response(
                 req.id,
                 {
                     "ok": ok,
                     "provider_id": provider_id,
-                    "message": "whisper-cli detected."
+                    "message": "whisper.cpp runtime is installed and ready."
                     if ok
-                    else "whisper-cli binary not found on PATH.",
+                    else "whisper.cpp runtime is not downloaded yet — click Download on any local model below.",
                 },
             )
         if provider_id in ("groq", "openai", "gemini", "anthropic", "ollama", "openai_compatible"):
@@ -995,14 +1009,57 @@ class EngineServer:
                     prompt=whisper_prompt,
                     temperature=0.0,
                 )
+            elif provider_id == "whisper_cpp":
+                if not self._whisper_cpp.model_path or not self._whisper_cpp.model_path.is_file():
+                    # Auto-select the first installed GGML model if user switched provider directly.
+                    listing = self._model_manager.list_models()
+                    for item in listing.get("models", []):
+                        if item.get("installed") and item.get("provider_id") == "whisper_cpp":
+                            candidate_path = self._model_manager.ggml_model_path(
+                                str(item["model_id"])
+                            )
+                            if candidate_path and candidate_path.is_file():
+                                self._whisper_cpp.load(str(item["model_id"]), candidate_path)
+                                break
+                if not self._whisper_cpp.is_available():
+                    self.emit_event(
+                        EventName.ENGINE_ERROR,
+                        {
+                            "code": ErrorCode.PROVIDER_UNAVAILABLE.value,
+                            "message": "whisper.cpp runtime is not installed. Download a local model in Settings → Transcription.",
+                            "recoverable": True,
+                        },
+                        operation_id=op_id,
+                    )
+                    return
+
+                def _wcpp_progress(chunk_idx: int, total: int, percent: float) -> None:
+                    self.emit_event(
+                        EventName.TRANSCRIPTION_PROGRESS,
+                        {
+                            "operation_id": op_id,
+                            "chunk_index": chunk_idx,
+                            "total_chunks": total,
+                            "percent": percent,
+                            "is_live": False,
+                        },
+                        operation_id=op_id,
+                    )
+
+                result = self._whisper_cpp.transcribe(
+                    req,
+                    prompt=whisper_prompt,
+                    is_cancelled=lambda: self._is_cancelled(op_id),
+                    on_progress=_wcpp_progress,
+                )
             else:
                 if not self._stt.is_available():
                     self.emit_event(
                         EventName.ENGINE_ERROR,
                         {
                             "code": ErrorCode.PROVIDER_UNAVAILABLE.value,
-                            "message": "Local transcription engine 'faster-whisper' is not installed.",
-                            "recoverable": False,
+                            "message": "Local transcription engine 'faster-whisper' is not installed. Use 'whisper.cpp (Local)' after downloading a model.",
+                            "recoverable": True,
                         },
                         operation_id=op_id,
                     )
