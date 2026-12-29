@@ -159,6 +159,148 @@ impl AppState {
         self.widget_seq.load(Ordering::SeqCst)
     }
 
+    /// Persist a single non-secret preference into SQLite if the store is attached.
+    /// Never pass API keys or secrets to this helper.
+    pub fn persist_setting<T: Serialize>(&self, key: &str, value: &T) {
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as i64;
+        if let Ok(guard) = self.history_store.lock() {
+            if let Some(store) = guard.as_ref() {
+                if let Err(err) = store.set_setting(key, value, now_ms) {
+                    eprintln!("[storage] Failed to persist setting '{key}': {err}");
+                }
+            }
+        }
+    }
+
+    /// Load previously saved non-secret preferences from SQLite, ignoring missing or
+    /// malformed keys so startup always succeeds with safe defaults.
+    pub fn hydrate_from_store(&self, store: &HistoryStore) {
+        fn load<T: for<'de> Deserialize<'de>>(store: &HistoryStore, key: &str) -> Option<T> {
+            match store.get_setting::<T>(key) {
+                Ok(val) => val,
+                Err(err) => {
+                    eprintln!("[storage] Ignoring invalid saved setting '{key}': {err}");
+                    None
+                }
+            }
+        }
+
+        if let Some(mode) = load::<String>(store, "default_writing_mode") {
+            if is_valid_writing_mode(&mode) {
+                if let Ok(mut g) = self.default_writing_mode.lock() {
+                    *g = mode;
+                }
+            }
+        }
+        if let Some(v) = load::<bool>(store, "minimize_to_tray") {
+            if let Ok(mut g) = self.minimize_to_tray.lock() {
+                *g = v;
+            }
+        }
+        if let Some(v) = load::<InsertionBehavior>(store, "insertion_behavior") {
+            if let Ok(mut g) = self.insertion_behavior.lock() {
+                *g = v;
+            }
+        }
+        if let Some(v) = load::<Option<String>>(store, "selected_device_id") {
+            if let Ok(mut g) = self.selected_device_id.lock() {
+                *g = v.filter(|s| !s.trim().is_empty());
+            }
+        }
+        if let Some(v) = load::<String>(store, "spoken_language") {
+            if !v.trim().is_empty() {
+                if let Ok(mut g) = self.spoken_language.lock() {
+                    *g = v;
+                }
+            }
+        }
+        if let Some(v) = load::<String>(store, "output_language") {
+            if !v.trim().is_empty() {
+                if let Ok(mut g) = self.output_language.lock() {
+                    *g = v;
+                }
+            }
+        }
+        if let Some(v) = load::<String>(store, "transcription_provider") {
+            if !v.trim().is_empty() {
+                if let Ok(mut g) = self.transcription_provider.lock() {
+                    *g = v;
+                }
+            }
+        }
+        if let Some(v) = load::<bool>(store, "enhancement_enabled") {
+            if let Ok(mut g) = self.enhancement_enabled.lock() {
+                *g = v;
+            }
+        }
+        if let Some(v) = load::<String>(store, "primary_enhancement_provider") {
+            if !v.trim().is_empty() {
+                if let Ok(mut g) = self.primary_enhancement_provider.lock() {
+                    *g = v;
+                }
+            }
+        }
+        if let Some(v) = load::<Option<String>>(store, "fallback_enhancement_provider") {
+            if let Ok(mut g) = self.fallback_enhancement_provider.lock() {
+                *g = v.filter(|s| !s.trim().is_empty());
+            }
+        }
+        if let Some(v) = load::<ShortcutConfig>(store, "shortcut") {
+            if !v.accelerator.trim().is_empty() {
+                if let Ok(mut g) = self.shortcut.lock() {
+                    *g = v;
+                }
+            }
+        }
+        if let Some(v) = load::<String>(store, "paste_last_shortcut") {
+            if !v.trim().is_empty() {
+                if let Ok(mut g) = self.paste_last_shortcut.lock() {
+                    *g = v;
+                }
+            }
+        }
+        if let Some(v) = load::<String>(store, "transform_shortcut") {
+            if !v.trim().is_empty() {
+                if let Ok(mut g) = self.transform_shortcut.lock() {
+                    *g = v;
+                }
+            }
+        }
+        if let Some(v) = load::<WidgetPreferences>(store, "widget") {
+            if let Ok(mut g) = self.widget.lock() {
+                *g = v;
+            }
+        }
+        if let Some(v) = load::<Vec<AppModeMapping>>(store, "app_mappings") {
+            if let Ok(mut g) = self.app_mappings.lock() {
+                *g = v;
+            }
+        }
+        if let Some(v) = load::<HistoryMode>(store, "history_mode") {
+            if let Ok(mut g) = self.history_mode.lock() {
+                *g = v;
+            }
+        }
+        if let Some(v) = load::<u32>(store, "history_retention_days") {
+            if let Ok(mut g) = self.history_retention_days.lock() {
+                *g = v.max(1);
+            }
+        }
+        if let Some(v) = load::<bool>(store, "analytics_opt_in") {
+            if let Ok(mut g) = self.analytics_opt_in.lock() {
+                *g = v;
+            }
+        }
+        if let Some(v) = load::<bool>(store, "diagnostic_logging") {
+            if let Ok(mut g) = self.diagnostic_logging.lock() {
+                *g = v;
+            }
+        }
+    }
+
     pub fn snapshot(&self) -> SettingsSnapshot {
         SettingsSnapshot {
             default_writing_mode: self
@@ -241,4 +383,97 @@ impl Default for AppState {
 
 pub fn is_valid_writing_mode(mode: &str) -> bool {
     WRITING_MODES.contains(&mode)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::widget::{AnimationLevel, WidgetPosition, WidgetSize};
+
+    #[test]
+    fn settings_persist_hydrate_and_tolerate_invalid_values() {
+        let store = HistoryStore::open_in_memory().expect("in-memory sqlite");
+        let first = AppState::new();
+        {
+            let mut g = first.history_store.lock().unwrap();
+            *g = Some(HistoryStore::open_in_memory().expect("attached store"));
+        }
+
+        // Write directly into `store` simulating a previous session.
+        let custom_shortcut = ShortcutConfig {
+            accelerator: "Control+Alt+Space".to_string(),
+            recording_mode: RecordingMode::Hold,
+        };
+        let custom_widget = WidgetPreferences {
+            position: WidgetPosition::TopRight,
+            size: WidgetSize::Compact,
+            transparency: 0.85,
+            animation_level: AnimationLevel::Subtle,
+            reduced_motion: true,
+            waveform_style: "dots".to_string(),
+        };
+        store.set_setting("default_writing_mode", &"developer", 1000).unwrap();
+        store.set_setting("minimize_to_tray", &false, 1000).unwrap();
+        store.set_setting("insertion_behavior", &InsertionBehavior::ClipboardOnly, 1000).unwrap();
+        store.set_setting("selected_device_id", &Some("2".to_string()), 1000).unwrap();
+        store.set_setting("spoken_language", &"hi", 1000).unwrap();
+        store.set_setting("output_language", &"en", 1000).unwrap();
+        store.set_setting("transcription_provider", &"whisper_cpp", 1000).unwrap();
+        store.set_setting("enhancement_enabled", &false, 1000).unwrap();
+        store.set_setting("primary_enhancement_provider", &"ollama", 1000).unwrap();
+        store.set_setting("fallback_enhancement_provider", &Some("groq".to_string()), 1000).unwrap();
+        store.set_setting("shortcut", &custom_shortcut, 1000).unwrap();
+        store.set_setting("paste_last_shortcut", &"Control+Alt+P", 1000).unwrap();
+        store.set_setting("transform_shortcut", &"Control+Alt+R", 1000).unwrap();
+        store.set_setting("widget", &custom_widget, 1000).unwrap();
+        store.set_setting("history_mode", &HistoryMode::Advanced, 1000).unwrap();
+        store.set_setting("history_retention_days", &7u32, 1000).unwrap();
+        store.set_setting("analytics_opt_in", &false, 1000).unwrap();
+        store.set_setting("diagnostic_logging", &false, 1000).unwrap();
+
+        let second = AppState::new();
+        second.hydrate_from_store(&store);
+        let snap = second.snapshot();
+        assert_eq!(snap.default_writing_mode, "developer");
+        assert!(!snap.minimize_to_tray);
+        assert_eq!(snap.insertion_behavior, InsertionBehavior::ClipboardOnly);
+        assert_eq!(snap.selected_device_id.as_deref(), Some("2"));
+        assert_eq!(snap.spoken_language, "hi");
+        assert_eq!(snap.output_language, "en");
+        assert_eq!(snap.transcription_provider, "whisper_cpp");
+        assert!(!snap.enhancement_enabled);
+        assert_eq!(snap.primary_enhancement_provider, "ollama");
+        assert_eq!(snap.fallback_enhancement_provider.as_deref(), Some("groq"));
+        assert_eq!(snap.shortcut.accelerator, "Control+Alt+Space");
+        assert_eq!(snap.shortcut.recording_mode, RecordingMode::Hold);
+        assert_eq!(snap.paste_last_shortcut, "Control+Alt+P");
+        assert_eq!(snap.transform_shortcut, "Control+Alt+R");
+        assert_eq!(snap.widget.position, WidgetPosition::TopRight);
+        assert_eq!(snap.widget.size, WidgetSize::Compact);
+        assert!(snap.widget.reduced_motion);
+        assert_eq!(snap.history_mode, HistoryMode::Advanced);
+        assert_eq!(snap.history_retention_days, 7);
+        assert!(!snap.diagnostic_logging);
+
+        // Invalid/corrupted values must fall back safely without panicking or overwriting good state.
+        store.set_setting("default_writing_mode", &"not_a_mode", 2000).unwrap();
+        store.set_setting("history_retention_days", &"bad_type", 2000).unwrap();
+        let third = AppState::new();
+        third.hydrate_from_store(&store);
+        assert_eq!(third.snapshot().default_writing_mode, "smart");
+        assert_eq!(third.snapshot().history_retention_days, 30);
+
+        // Test persist_setting helper directly via AppState.
+        let path = std::env::temp_dir().join(format!("jusyap-settings-test-{}.sqlite3", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let disk_store = HistoryStore::open_path(&path).expect("open disk sqlite");
+        {
+            let mut g = third.history_store.lock().unwrap();
+            *g = Some(disk_store);
+        }
+        third.persist_setting("default_writing_mode", &"casual");
+        let reopened = HistoryStore::open_path(&path).expect("reopen disk sqlite");
+        assert_eq!(reopened.get_setting::<String>("default_writing_mode").unwrap().as_deref(), Some("casual"));
+        let _ = std::fs::remove_file(&path);
+    }
 }

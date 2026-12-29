@@ -119,11 +119,15 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<TrayHandles> {
         ("casual", "Casual"),
     ];
 
+    let active_mode = app
+        .try_state::<AppState>()
+        .and_then(|s| s.default_writing_mode.lock().ok().map(|m| m.clone()))
+        .unwrap_or_else(|| "smart".to_string());
     let mut mode_submenu_builder = SubmenuBuilder::new(app, "Writing Mode");
     let mut mode_items = Vec::new();
     for (id, label) in mode_defs {
         let item = CheckMenuItemBuilder::with_id(format!("mode:{id}"), label)
-            .checked(id == "smart")
+            .checked(id == active_mode)
             .build(app)?;
         mode_submenu_builder = mode_submenu_builder.item(&item);
         mode_items.push((id.to_string(), item));
@@ -205,6 +209,7 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<TrayHandles> {
                     if let Ok(mut guard) = state.default_writing_mode.lock() {
                         *guard = mode.to_string();
                     }
+                    state.persist_setting("default_writing_mode", &mode);
                     if let Some(handles) = app.try_state::<TrayHandles>() {
                         handles.update_writing_mode(mode);
                     }

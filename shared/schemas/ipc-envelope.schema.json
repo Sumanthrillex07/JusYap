@@ -67,6 +67,7 @@
         "operation.cancel",
         "transcription.transcribe",
         "enhancement.enhance",
+        "transform.run",
         "model.list",
         "model.load",
         "model.unload",

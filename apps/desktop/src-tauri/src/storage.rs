@@ -173,7 +173,13 @@ impl HistoryStore {
                 updated_at_ms INTEGER NOT NULL
             );
             CREATE INDEX IF NOT EXISTS idx_dict_enabled ON dictionary_entries(enabled);
-            CREATE UNIQUE INDEX IF NOT EXISTS idx_dict_term_nocase ON dictionary_entries(preferred_term COLLATE NOCASE);",
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_dict_term_nocase ON dictionary_entries(preferred_term COLLATE NOCASE);
+
+            CREATE TABLE IF NOT EXISTS settings (
+                key TEXT PRIMARY KEY,
+                value_json TEXT NOT NULL,
+                updated_at_ms INTEGER NOT NULL
+            );",
         )
         .map_err(|e| format!("sqlite schema init failed: {e}"))?;
         Ok(Self { conn: Mutex::new(conn) })
@@ -538,6 +544,53 @@ impl HistoryStore {
         let conn = self.conn.lock().map_err(|_| "sqlite lock poisoned".to_string())?;
         conn.execute("DELETE FROM history WHERE created_at_ms < ?1", params![cutoff_ms])
             .map_err(|e| format!("sqlite prune failed: {e}"))
+    }
+
+    /// Persist a non-secret JSON setting value. Callers MUST NEVER pass API keys here.
+    pub fn set_setting<T: Serialize>(
+        &self,
+        key: &str,
+        value: &T,
+        now_ms: i64,
+    ) -> Result<(), String> {
+        let trimmed = key.trim();
+        if trimmed.is_empty() {
+            return Err("Setting key must not be empty.".to_string());
+        }
+        let value_json = serde_json::to_string(value)
+            .map_err(|e| format!("setting serialization failed for '{trimmed}': {e}"))?;
+        let conn = self.conn.lock().map_err(|_| "sqlite lock poisoned".to_string())?;
+        conn.execute(
+            "INSERT INTO settings (key, value_json, updated_at_ms)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT(key) DO UPDATE SET
+                 value_json = excluded.value_json,
+                 updated_at_ms = excluded.updated_at_ms",
+            params![trimmed, value_json, now_ms],
+        )
+        .map_err(|e| format!("sqlite setting write failed for '{trimmed}': {e}"))?;
+        Ok(())
+    }
+
+    /// Load a previously saved non-secret setting, returning `Ok(None)` when absent.
+    pub fn get_setting<T: for<'de> Deserialize<'de>>(&self, key: &str) -> Result<Option<T>, String> {
+        let conn = self.conn.lock().map_err(|_| "sqlite lock poisoned".to_string())?;
+        let mut stmt = conn
+            .prepare("SELECT value_json FROM settings WHERE key = ?1")
+            .map_err(|e| format!("sqlite setting prepare failed: {e}"))?;
+        let mut rows = stmt
+            .query(params![key.trim()])
+            .map_err(|e| format!("sqlite setting query failed: {e}"))?;
+        let Some(row) = rows
+            .next()
+            .map_err(|e| format!("sqlite setting row error: {e}"))?
+        else {
+            return Ok(None);
+        };
+        let raw: String = row.get(0).map_err(|e| format!("sqlite setting read failed: {e}"))?;
+        serde_json::from_str(&raw)
+            .map(Some)
+            .map_err(|e| format!("setting decode failed for '{key}': {e}"))
     }
 }
 

@@ -422,6 +422,7 @@ pub fn update_shortcut(app: &AppHandle, config: ShortcutConfig) -> Result<Shortc
     if let Ok(mut guard) = state.shortcut.lock() {
         *guard = config.clone();
     }
+    state.persist_setting("shortcut", &config);
     Ok(config)
 }
 
@@ -469,6 +470,7 @@ pub fn update_paste_last_shortcut(app: &AppHandle, accelerator: String) -> Resul
     if let Ok(mut guard) = state.paste_last_shortcut.lock() {
         *guard = trimmed.clone();
     }
+    state.persist_setting("paste_last_shortcut", &trimmed);
     Ok(trimmed)
 }
 
@@ -526,5 +528,6 @@ pub fn update_transform_shortcut(app: &AppHandle, accelerator: String) -> Result
     if let Ok(mut guard) = state.transform_shortcut.lock() {
         *guard = trimmed.clone();
     }
+    state.persist_setting("transform_shortcut", &trimmed);
     Ok(trimmed)
 }

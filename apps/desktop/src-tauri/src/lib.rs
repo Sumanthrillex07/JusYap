@@ -89,6 +89,7 @@ fn set_selected_device(state: State<'_, AppState>, device_id: Option<String>) ->
     if let Ok(mut guard) = state.selected_device_id.lock() {
         *guard = device_id.clone();
     }
+    state.persist_setting("selected_device_id", &device_id);
     device_id
 }
 
@@ -212,6 +213,7 @@ fn set_insertion_behavior(state: State<'_, AppState>, behavior: InsertionBehavio
     if let Ok(mut guard) = state.insertion_behavior.lock() {
         *guard = behavior;
     }
+    state.persist_setting("insertion_behavior", &behavior);
     behavior
 }
 
@@ -227,6 +229,7 @@ fn set_default_writing_mode(
     if let Ok(mut guard) = state.default_writing_mode.lock() {
         *guard = mode.clone();
     }
+    state.persist_setting("default_writing_mode", &mode);
     if let Some(handles) = app.try_state::<TrayHandles>() {
         handles.update_writing_mode(&mode);
     }
@@ -239,6 +242,7 @@ fn set_minimize_to_tray(state: State<'_, AppState>, enabled: bool) -> bool {
     if let Ok(mut guard) = state.minimize_to_tray.lock() {
         *guard = enabled;
     }
+    state.persist_setting("minimize_to_tray", &enabled);
     enabled
 }
 
@@ -250,14 +254,17 @@ fn set_transcription_preferences(
     output_language: String,
 ) -> Result<(), String> {
     if let Ok(mut p) = state.transcription_provider.lock() {
-        *p = provider_id;
+        *p = provider_id.clone();
     }
     if let Ok(mut s) = state.spoken_language.lock() {
-        *s = spoken_language;
+        *s = spoken_language.clone();
     }
     if let Ok(mut o) = state.output_language.lock() {
-        *o = output_language;
+        *o = output_language.clone();
     }
+    state.persist_setting("transcription_provider", &provider_id);
+    state.persist_setting("spoken_language", &spoken_language);
+    state.persist_setting("output_language", &output_language);
     Ok(())
 }
 
@@ -391,10 +398,12 @@ async fn set_provider_api_key(
             if let Ok(mut p) = state.transcription_provider.lock() {
                 *p = "groq_whisper".to_string();
             }
+            state.persist_setting("transcription_provider", &"groq_whisper");
         } else if provider_id == "openai" || provider_id == "openai_whisper" {
             if let Ok(mut p) = state.transcription_provider.lock() {
                 *p = "openai_whisper".to_string();
             }
+            state.persist_setting("transcription_provider", &"openai_whisper");
         }
         Ok(true)
     })
@@ -422,6 +431,7 @@ fn set_widget_preferences(
     if let Ok(mut guard) = state.widget.lock() {
         *guard = prefs.clone();
     }
+    state.persist_setting("widget", &prefs);
     let _ = app.emit("settings://widget-prefs", &prefs);
     prefs
 }
@@ -473,6 +483,7 @@ fn set_app_mappings(
     if let Ok(mut guard) = state.app_mappings.lock() {
         *guard = mappings.clone();
     }
+    state.persist_setting("app_mappings", &mappings);
     mappings
 }
 
@@ -484,11 +495,12 @@ fn set_privacy_preferences(
     analytics_opt_in: bool,
     diagnostic_logging: bool,
 ) -> Result<(), String> {
+    let clamped_days = retention_days.max(1);
     if let Ok(mut m) = state.history_mode.lock() {
         *m = history_mode;
     }
     if let Ok(mut r) = state.history_retention_days.lock() {
-        *r = retention_days.max(1);
+        *r = clamped_days;
     }
     if let Ok(mut a) = state.analytics_opt_in.lock() {
         *a = analytics_opt_in;
@@ -496,6 +508,10 @@ fn set_privacy_preferences(
     if let Ok(mut d) = state.diagnostic_logging.lock() {
         *d = diagnostic_logging;
     }
+    state.persist_setting("history_mode", &history_mode);
+    state.persist_setting("history_retention_days", &clamped_days);
+    state.persist_setting("analytics_opt_in", &analytics_opt_in);
+    state.persist_setting("diagnostic_logging", &diagnostic_logging);
     Ok(())
 }
 
@@ -723,15 +739,19 @@ fn set_enhancement_preferences(
     primary_provider: String,
     fallback_provider: Option<String>,
 ) -> Result<(), String> {
+    let clean_fallback = fallback_provider.filter(|s| !s.trim().is_empty());
     if let Ok(mut e) = state.enhancement_enabled.lock() {
         *e = enabled;
     }
     if let Ok(mut p) = state.primary_enhancement_provider.lock() {
-        *p = primary_provider;
+        *p = primary_provider.clone();
     }
     if let Ok(mut f) = state.fallback_enhancement_provider.lock() {
-        *f = fallback_provider.filter(|s| !s.trim().is_empty());
+        *f = clean_fallback.clone();
     }
+    state.persist_setting("enhancement_enabled", &enabled);
+    state.persist_setting("primary_enhancement_provider", &primary_provider);
+    state.persist_setting("fallback_enhancement_provider", &clean_fallback);
     Ok(())
 }
 
@@ -785,13 +805,66 @@ pub fn run() {
         .manage(AppState::new())
         .setup(|app| {
             let handle = app.handle().clone();
+            let state = app.state::<AppState>();
+
+            // Open local SQLite database FIRST so saved non-secret preferences hydrate
+            // before tray menus, global shortcuts, diagnostic logging, and history pruning.
+            // Never silently leave `history_store` as `None`: fall back to an in-memory store
+            // and notify the UI if disk SQLite cannot be opened on this machine.
+            let open_res: Result<storage::HistoryStore, String> = handle
+                .path()
+                .app_data_dir()
+                .map_err(|e| format!("Could not resolve app data directory: {e}"))
+                .and_then(|app_data| {
+                    let db_path = app_data.join("jusyap.sqlite3");
+                    storage::HistoryStore::open_path(&db_path)
+                        .map_err(|e| format!("Could not open {}: {e}", db_path.display()))
+                });
+
+            let mut storage_notice: Option<String> = None;
+            let mut initial_recent: Vec<storage::RecentTranscript> = Vec::new();
+            match open_res {
+                Ok(store) => {
+                    state.hydrate_from_store(&store);
+                    let retention_days =
+                        state.history_retention_days.lock().map(|d| *d).unwrap_or(30);
+                    let now_ms = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_millis() as i64;
+                    let cutoff = now_ms - (retention_days as i64) * 86_400_000;
+                    if let Err(err) = store.prune_older_than(cutoff) {
+                        eprintln!("[storage] History prune failed: {err}");
+                    }
+                    initial_recent = match store.list_recent() {
+                        Ok(list) => list,
+                        Err(err) => {
+                            eprintln!("[storage] Initial recent load failed: {err}");
+                            Vec::new()
+                        }
+                    };
+                    if let Ok(mut guard) = state.history_store.lock() {
+                        *guard = Some(store);
+                    }
+                }
+                Err(err) => {
+                    eprintln!("[storage] {err} — falling back to in-memory session store");
+                    if let Ok(mem_store) = storage::HistoryStore::open_in_memory() {
+                        if let Ok(mut guard) = state.history_store.lock() {
+                            *guard = Some(mem_store);
+                        }
+                    }
+                    storage_notice = Some(format!(
+                        "Storage degraded (in-memory only this session): {err}"
+                    ));
+                }
+            }
+
             let handles = tray::setup_tray(&handle)?;
             app.manage(handles);
 
             #[cfg(desktop)]
             shortcuts::init_global_shortcuts(&handle)?;
-
-            let state = app.state::<AppState>();
 
             // Initialize rotating local diagnostic log (`<app_data_dir>/logs/jusyap.log`).
             if let Ok(app_data) = handle.path().app_data_dir() {
@@ -818,55 +891,9 @@ pub fn run() {
                 logging::write_log(enabled, "engine", line);
             }));
 
-            // Open local SQLite database for Recent Transcripts + optional history (off by default).
-            // Never silently leave `history_store` as `None`: fall back to an in-memory store
-            // and notify the UI if disk SQLite cannot be opened on this machine.
-            let open_res: Result<storage::HistoryStore, String> = handle
-                .path()
-                .app_data_dir()
-                .map_err(|e| format!("Could not resolve app data directory: {e}"))
-                .and_then(|app_data| {
-                    let db_path = app_data.join("jusyap.sqlite3");
-                    storage::HistoryStore::open_path(&db_path)
-                        .map_err(|e| format!("Could not open {}: {e}", db_path.display()))
-                });
-
-            match open_res {
-                Ok(store) => {
-                    let retention_days =
-                        state.history_retention_days.lock().map(|d| *d).unwrap_or(30);
-                    let now_ms = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .unwrap_or_default()
-                        .as_millis() as i64;
-                    let cutoff = now_ms - (retention_days as i64) * 86_400_000;
-                    if let Err(err) = store.prune_older_than(cutoff) {
-                        eprintln!("[storage] History prune failed: {err}");
-                    }
-                    let initial_recent = match store.list_recent() {
-                        Ok(list) => list,
-                        Err(err) => {
-                            eprintln!("[storage] Initial recent load failed: {err}");
-                            Vec::new()
-                        }
-                    };
-                    if let Ok(mut guard) = state.history_store.lock() {
-                        *guard = Some(store);
-                    }
-                    sync_recent_to_tray_and_ui(&handle, initial_recent);
-                }
-                Err(err) => {
-                    eprintln!("[storage] {err} — falling back to in-memory session store");
-                    if let Ok(mem_store) = storage::HistoryStore::open_in_memory() {
-                        if let Ok(mut guard) = state.history_store.lock() {
-                            *guard = Some(mem_store);
-                        }
-                    }
-                    let _ = handle.emit(
-                        "recent://notice",
-                        format!("Storage degraded (in-memory only this session): {err}"),
-                    );
-                }
+            sync_recent_to_tray_and_ui(&handle, initial_recent);
+            if let Some(notice) = storage_notice {
+                let _ = handle.emit("recent://notice", notice);
             }
 
             // Forward engine IPC events to frontend webviews and handle insertion requests.

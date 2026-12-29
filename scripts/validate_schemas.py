@@ -72,10 +72,75 @@ def validate_samples(registry: Registry, schemas: dict[str, dict]) -> None:
             },
             "timestamp_ms": 1700000000015,
         },
+        {
+            "protocol_version": "1.0.0",
+            "kind": "request",
+            "id": "req-3",
+            "method": "transform.run",
+            "params": {
+                "operation_id": "op-2",
+                "selected_text": "send me the report",
+                "instruction": "make it polite",
+                "provider_id": "groq",
+            },
+            "timestamp_ms": 1700000000020,
+        },
     ]
     for idx, sample in enumerate(samples):
         envelope_validator.validate(sample)
         print(f"OK sample[{idx}] ({sample['kind']})")
+
+    # Validate key payload definitions directly against ipc-messages.schema.json.
+    msgs = schemas["ipc-messages.schema.json"]
+    msg_defs = [
+        (
+            "RecordingStartParams",
+            {
+                "operation_id": "op-2",
+                "recording_mode": "toggle",
+                "writing_mode": "standard",
+                "purpose": "transform_instruction",
+            },
+        ),
+        (
+            "TransformRunParams",
+            {
+                "operation_id": "op-2",
+                "selected_text": "send me the report",
+                "instruction": "make it polite",
+                "provider_id": "groq",
+                "writing_mode": "professional",
+            },
+        ),
+        (
+            "ModelDownloadProgressPayload",
+            {
+                "model_id": "tiny",
+                "downloaded_bytes": 0,
+                "total_bytes": 77691713,
+                "percent": 0.0,
+                "status": "installing_runtime",
+            },
+        ),
+        (
+            "ModelDownloadProgressPayload",
+            {
+                "model_id": "tiny",
+                "downloaded_bytes": 0,
+                "total_bytes": 77691713,
+                "percent": 0.0,
+                "status": "failed",
+                "error": "Network timeout",
+            },
+        ),
+    ]
+    for def_name, payload in msg_defs:
+        validator = Draft202012Validator(
+            {"$ref": f"#/$defs/{def_name}", "$defs": msgs["$defs"]},
+            registry=registry,
+        )
+        validator.validate(payload)
+        print(f"OK payload {def_name}")
 
 
 def main() -> int:

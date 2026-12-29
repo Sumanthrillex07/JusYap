@@ -7,7 +7,7 @@
 A free, open-source, voice-first AI desktop app for **Windows x64** *(macOS and Linux coming in a future release)*.  
 Press a shortcut, speak naturally in any language, and watch clean, ready-to-send text appear right at your cursor — **no accounts, no subscriptions, and zero permanent audio storage.**
 
-[**Website**](https://jusyap.vercel.app) · [**Download v0.1.17**](https://github.com/Sumanthrillex07/JusYap/releases/tag/v0.1.17) · [**All Releases**](https://github.com/Sumanthrillex07/JusYap/releases) · [**Documentation**](docs/ARCHITECTURE.md)
+[**Website**](https://jusyap.vercel.app) · [**Download v0.1.18**](https://github.com/Sumanthrillex07/JusYap/releases/tag/v0.1.18) · [**All Releases**](https://github.com/Sumanthrillex07/JusYap/releases) · [**Documentation**](docs/ARCHITECTURE.md)
 
 [![CI](https://github.com/Sumanthrillex07/JusYap/actions/workflows/ci.yml/badge.svg)](https://github.com/Sumanthrillex07/JusYap/actions/workflows/ci.yml)
 [![Release Build](https://github.com/Sumanthrillex07/JusYap/actions/workflows/release.yml/badge.svg)](https://github.com/Sumanthrillex07/JusYap/actions/workflows/release.yml)
@@ -18,14 +18,14 @@ Press a shortcut, speak naturally in any language, and watch clean, ready-to-sen
 
 ---
 
-## Download (`v0.1.17`)
+## Download (`v0.1.18`)
 
 Standalone installers — **no Python installation required.**
 
 | Platform | Download | Notes |
 |---|---|---|
-| **Windows x64 (NSIS)** | [**`JusYap_0.1.17_x64-setup.exe`**](https://github.com/Sumanthrillex07/JusYap/releases/download/v0.1.17/JusYap_0.1.17_x64-setup.exe) | **Recommended.** Unsigned `v0.1.x` build — if SmartScreen warns, click **More info → Run anyway**. |
-| **Windows x64 (MSI)** | [**`JusYap_0.1.17_x64_en-US.msi`**](https://github.com/Sumanthrillex07/JusYap/releases/download/v0.1.17/JusYap_0.1.17_x64_en-US.msi) | Alternative enterprise/MSI installer for Windows 10/11 x64. |
+| **Windows x64 (NSIS)** | [**`JusYap_0.1.18_x64-setup.exe`**](https://github.com/Sumanthrillex07/JusYap/releases/download/v0.1.18/JusYap_0.1.18_x64-setup.exe) | **Recommended.** Unsigned `v0.1.x` build — if SmartScreen warns, click **More info → Run anyway**. |
+| **Windows x64 (MSI)** | [**`JusYap_0.1.18_x64_en-US.msi`**](https://github.com/Sumanthrillex07/JusYap/releases/download/v0.1.18/JusYap_0.1.18_x64_en-US.msi) | Alternative enterprise/MSI installer for Windows 10/11 x64. |
 
 > **macOS** and **Linux** support are planned for a future release.
 
@@ -184,7 +184,7 @@ See [Development Guide](docs/DEVELOPMENT.md) and [Build & Release](docs/BUILD_AN
 - [x] **Phase 5:** Signature floating widget (`widget.html`), 10 states, real RMS waveform, multi-monitor, zero DWM ghost border
 - [x] **Phase 6:** Native `ApplicationContextProvider`, browser title matching, editable app-to-mode mappings, hardened Win32 cursor insertion
 - [x] **Phase 7:** 11-section Settings UI (incl. **Recent**), 10-screen Onboarding, SQLite recent-10 + optional History
-- [x] **Phase 8:** Public **`v0.1.17`** release — Windows x64 `.exe`/`.msi` with **on-demand `whisper.cpp` offline models** (keeps installer ~35 MB), **privacy-safe local `jusyap.log` + Open Logs Folder**, **fast idempotent close/quit**, **signed in-app auto-updater**, unified `jusyap.` branding matching [jusyap.vercel.app](https://jusyap.vercel.app), single-instance focus, live engine state sync, SQLite WAL + resilient Recent Transcripts, Personal Dictionary, and Voice-Powered Text Transformation (`Ctrl+Alt+T`)
+- [x] **Phase 8:** Public **`v0.1.18`** release — Windows x64 `.exe`/`.msi` with **persistent SQLite settings across restarts** (all 19 non-secret preferences; API keys stay strictly in OS Credential Manager), **synced IPC Draft 2020-12 schemas**, **on-demand `whisper.cpp` offline models** (keeps installer ~35 MB), **privacy-safe local `jusyap.log` + Open Logs Folder**, **fast idempotent close/quit**, **signed in-app auto-updater**, unified `jusyap.` branding matching [jusyap.vercel.app](https://jusyap.vercel.app), single-instance focus, live engine state sync, SQLite WAL + resilient Recent Transcripts, Personal Dictionary, and Voice-Powered Text Transformation (`Ctrl+Alt+T`)
 - [ ] **Future:** macOS and Linux support
 
 ---

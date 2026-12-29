@@ -60,6 +60,9 @@ models/
 *.p12
 *.pfx
 
+# Private personal documentation (never tracked by git)
+private-docs/
+
 # OS / Editor
 .DS_Store
 Thumbs.db
