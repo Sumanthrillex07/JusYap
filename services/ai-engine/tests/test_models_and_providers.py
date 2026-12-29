@@ -136,9 +136,10 @@ def test_model_manager_downloads_ggml_and_detects_checksum_mismatch(
 
     from jusyap_engine.models import manager as mgr_mod
 
-    # Simulate Windows x64 when CI runs this unit test on Linux (patch sys.platform,
-    # NOT os.name, so pathlib.Path still instantiates PosixPath on Linux).
-    monkeypatch.setattr(mgr_mod.sys, "platform", "win32")
+    # Simulate Windows x64 safely on Linux/macOS CI without mutating stdlib os/sys globals
+    # (which breaks pathlib.Path and shutil.which on POSIX).
+    monkeypatch.setattr(mgr_mod, "_is_windows", lambda: True)
+    monkeypatch.setattr(mgr_mod.shutil, "which", lambda _name: None)
 
     # Create a fake whisper-cli.exe inside a zip and verify SHA-256 checking.
     zip_buf = io.BytesIO()

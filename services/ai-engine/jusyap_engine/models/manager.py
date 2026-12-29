@@ -148,6 +148,10 @@ def recommend_model_id(total_ram_gb: float) -> str:
     return "tiny"
 
 
+def _is_windows() -> bool:
+    return os.name == "nt" or sys.platform == "win32"
+
+
 def _safe_extract_zip(zip_path: Path, dest_dir: Path) -> None:
     """Extract zip safely without allowing path traversal (Zip Slip)."""
     dest_resolved = dest_dir.resolve()
@@ -272,7 +276,7 @@ class ModelManager:
         existing = self.whisper_cpp_binary_path()
         if existing:
             return existing
-        if os.name != "nt" and sys.platform != "win32":
+        if not _is_windows():
             raise RuntimeError(
                 "Automatic whisper.cpp download is currently supported on Windows x64 only. "
                 "Install 'whisper-cli' manually on this OS."
