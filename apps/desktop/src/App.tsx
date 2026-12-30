@@ -26,6 +26,8 @@ import {
   type ModelListResult,
   type RecentTranscript,
   type SupervisorStatus,
+  type TinyAsrDownloadProgress,
+  type TinyAsrStatus,
   type UpdateInfo,
   type UpdateProgress,
   type WidgetPreferences,
@@ -94,6 +96,12 @@ const PROVIDER_FALLBACK_OPTIONS: ReadonlyArray<{
   privacy: string;
 }> = [
   {
+    id: "tinyasr",
+    label: "TinyASR (Local)",
+    kind: "local",
+    privacy: "Live streaming on device. No API key required.",
+  },
+  {
     id: "faster_whisper",
     label: "Faster-Whisper (Local)",
     kind: "local",
@@ -161,6 +169,14 @@ export function App() {
   const [spokenLanguage, setSpokenLanguage] = useState("auto");
   const [outputLanguage, setOutputLanguage] = useState("auto");
   const [modelCatalog, setModelCatalog] = useState<ModelListResult | null>(null);
+  const [tinyasrStatus, setTinyasrStatus] = useState<TinyAsrStatus | null>(null);
+  const [tinyasrDownload, setTinyasrDownload] = useState<{
+    id: string;
+    percent: number;
+    status: string;
+  } | null>(null);
+  const [tinyasrError, setTinyasrError] = useState<string | null>(null);
+  const [tinyasrMessage, setTinyasrMessage] = useState<string | null>(null);
   const [sttMessage, setSttMessage] = useState<string | null>(null);
   const [downloadingModel, setDownloadingModel] = useState<{
     id: string;
@@ -256,6 +272,10 @@ export function App() {
         ] as const),
       );
       setSavedKeyFlags(Object.fromEntries(keyPairs));
+      void desktopApi
+        .tinyasrStatus()
+        .then(setTinyasrStatus)
+        .catch(() => {});
       if (snapshot.engine.state === "ready") {
         const [h, devRes, catalog] = await Promise.all([
           desktopApi.getEngineHealth(),
@@ -372,6 +392,37 @@ export function App() {
 
     void listen<UpdateProgress>("updater://progress", ({ payload }) => {
       setUpdateProgress(payload);
+    }).then((fn) => unlisteners.push(fn));
+
+    void listen<TinyAsrDownloadProgress>("tinyasr://download-progress", ({ payload }) => {
+      if (payload.status === "completed") {
+        setTinyasrDownload(null);
+        setTinyasrError(null);
+        setTinyasrMessage(`Downloaded TinyASR pack '${payload.pack_id}'. Ready for offline live dictation.`);
+        void desktopApi.tinyasrStatus().then(setTinyasrStatus).catch(() => {});
+      } else if (payload.status === "failed") {
+        setTinyasrDownload(null);
+        setTinyasrError(payload.error || `Download failed for '${payload.pack_id}'.`);
+        setTinyasrMessage(null);
+      } else if (payload.status === "cancelled") {
+        setTinyasrDownload(null);
+        setTinyasrError(null);
+        setTinyasrMessage(`Download cancelled for '${payload.pack_id}'.`);
+      } else {
+        setTinyasrError(null);
+        setTinyasrDownload({
+          id: payload.pack_id,
+          percent: Math.round(payload.percent),
+          status: payload.status,
+        });
+        setTinyasrMessage(
+          payload.status === "installing_runtime"
+            ? "Downloading shared Silero VAD & language ID (~6 MB)…"
+            : payload.status === "verifying"
+              ? `Validating '${payload.pack_id}'…`
+              : `Downloading '${payload.pack_id}' (${Math.round(payload.percent)}%)…`,
+        );
+      }
     }).then((fn) => unlisteners.push(fn));
 
     return () => {
@@ -1492,34 +1543,53 @@ export function App() {
                   </p>
                 </div>
 
-                <div className="grid gap-2 sm:grid-cols-2">
-                  {PROVIDER_FALLBACK_OPTIONS.map((p) => {
-                    const active = transcriptionProvider === p.id;
-                    return (
-                      <button
-                        key={p.id}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => void handleSaveTranscriptionPrefs(p.id)}
-                        className={`rounded-[var(--jy-radius-sm)] border p-3 text-left cursor-pointer ${
-                          active
-                            ? "border-[var(--jy-accent-dark)] bg-[var(--jy-accent-soft)]"
-                            : "border-[var(--jy-border-subtle)] bg-[var(--jy-bg)]/50 hover:border-[var(--jy-border)]"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold">{p.label}</span>
-                          <span className="font-code text-[10px] uppercase text-[var(--jy-text-muted)]">
-                            {p.kind}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-[var(--jy-text-secondary)] mt-0.5">
-                          {p.privacy}
-                        </p>
-                      </button>
-                    );
-                  })}
-                </div>
+                {(() => {
+                  const fasterWhisperAvailable = Boolean(
+                    modelCatalog?.providers?.some(
+                      (mp) => mp.provider_id === "faster_whisper" && mp.available,
+                    ),
+                  );
+                  const visibleProviders = PROVIDER_FALLBACK_OPTIONS.filter(
+                    (p) =>
+                      p.id !== "faster_whisper" ||
+                      fasterWhisperAvailable ||
+                      transcriptionProvider === "faster_whisper",
+                  );
+                  return (
+                    <div
+                      className={`grid gap-2 ${
+                        visibleProviders.length === 3 ? "sm:grid-cols-3" : "sm:grid-cols-2"
+                      }`}
+                    >
+                      {visibleProviders.map((p) => {
+                        const active = transcriptionProvider === p.id;
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => void handleSaveTranscriptionPrefs(p.id)}
+                            className={`rounded-[var(--jy-radius-sm)] border p-3 text-left cursor-pointer ${
+                              active
+                                ? "border-[var(--jy-accent-dark)] bg-[var(--jy-accent-soft)]"
+                                : "border-[var(--jy-border-subtle)] bg-[var(--jy-bg)]/50 hover:border-[var(--jy-border)]"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-semibold">{p.label}</span>
+                              <span className="font-code text-[10px] uppercase text-[var(--jy-text-muted)]">
+                                {p.kind}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-[var(--jy-text-secondary)] mt-0.5">
+                              {p.privacy}
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
               </section>
 
               <section className="jy-card p-5 space-y-4">
@@ -1575,6 +1645,153 @@ export function App() {
                     </select>
                   </label>
                 </div>
+              </section>
+
+              <section className="jy-card p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h2 className="text-sm font-semibold">TinyASR Packs</h2>
+                      <span className="font-code text-[10px] uppercase text-[var(--jy-text-muted)] border border-[var(--jy-border-subtle)] rounded-[var(--jy-radius-pill)] px-2 py-0.5">
+                        LOCAL
+                      </span>
+                    </div>
+                    <p className="text-xs text-[var(--jy-text-secondary)]">
+                      No API key required. On-device live streaming + second-pass refinement (~30–37 MB per pack, Apache-2.0).
+                    </p>
+                  </div>
+                  {inTauri ? (
+                    <button
+                      type="button"
+                      onClick={() => void desktopApi.tinyasrStatus().then(setTinyasrStatus).catch(() => {})}
+                      className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] px-3 py-1.5 text-xs font-medium cursor-pointer"
+                    >
+                      Refresh
+                    </button>
+                  ) : null}
+                </div>
+
+                {tinyasrStatus ? (
+                  <ul className="divide-y divide-[var(--jy-border-subtle)] text-xs">
+                    {tinyasrStatus.packs.map((pack) => (
+                      <li key={pack.pack_id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                        <div className="space-y-0.5">
+                          <div className="flex items-center gap-2">
+                            <span className="font-semibold">{pack.display_name}</span>
+                            {pack.recommended ? (
+                              <span className="rounded-[var(--jy-radius-pill)] bg-[var(--jy-accent-soft)] border border-[var(--jy-border)] px-2 py-0.5 text-[10px] font-medium">
+                                Recommended
+                              </span>
+                            ) : null}
+                            <span className="font-code text-[10px] text-[var(--jy-text-muted)]">
+                              {pack.license}
+                            </span>
+                            {pack.installed && pack.disk_bytes ? (
+                              <span className="font-code text-[10px] text-[var(--jy-status-success)]">
+                                Installed ({Math.round(pack.disk_bytes / 1_048_576)} MB)
+                              </span>
+                            ) : null}
+                          </div>
+                          <p className="text-[11px] text-[var(--jy-text-secondary)]">
+                            {pack.description}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {pack.installed ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setTinyasrError(null);
+                                  void handleSaveTranscriptionPrefs("tinyasr");
+                                  setTinyasrMessage(
+                                    `TinyASR active (${pack.display_name}). No API key required.`,
+                                  );
+                                }}
+                                className="rounded-[var(--jy-radius-sm)] bg-[var(--jy-text-primary)] text-[var(--jy-surface)] px-3 py-1 text-[11px] font-medium cursor-pointer"
+                              >
+                                {transcriptionProvider === "tinyasr" ? "Active" : "Use TinyASR"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setTinyasrError(null);
+                                  void desktopApi
+                                    .tinyasrDeletePack(pack.pack_id)
+                                    .then(() => {
+                                      setTinyasrMessage(`Deleted TinyASR pack '${pack.pack_id}'.`);
+                                      return desktopApi.tinyasrStatus().then(setTinyasrStatus);
+                                    })
+                                    .catch((err) =>
+                                      setTinyasrError(
+                                        err instanceof Error ? err.message : String(err),
+                                      ),
+                                    );
+                                }}
+                                className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-status-error)]/40 px-3 py-1 text-[11px] text-[var(--jy-status-error)] cursor-pointer"
+                              >
+                                Delete
+                              </button>
+                            </>
+                          ) : tinyasrDownload?.id === pack.pack_id ? (
+                            <div className="flex items-center gap-2">
+                              <span className="font-code text-[11px] text-[var(--jy-accent-dark)]">
+                                {tinyasrDownload.status === "installing_runtime"
+                                  ? "VAD/LID…"
+                                  : tinyasrDownload.status === "verifying"
+                                    ? "Verifying…"
+                                    : `${tinyasrDownload.percent}%`}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => void desktopApi.tinyasrCancelDownload(pack.pack_id)}
+                                className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-border)] px-3 py-1 text-[11px] cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTinyasrError(null);
+                                setTinyasrMessage(`Downloading '${pack.pack_id}' with your consent…`);
+                                void desktopApi.tinyasrDownloadPack(pack.pack_id, true).catch((err) => {
+                                  setTinyasrDownload(null);
+                                  setTinyasrError(
+                                    err instanceof Error ? err.message : String(err),
+                                  );
+                                });
+                              }}
+                              className="rounded-[var(--jy-radius-sm)] bg-[var(--jy-text-primary)] text-[var(--jy-surface)] px-3 py-1 text-[11px] font-medium cursor-pointer"
+                            >
+                              Download (~{Math.round(pack.size_bytes / 1_048_576)} MB)
+                            </button>
+                          )}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-[var(--jy-text-muted)]">
+                    TinyASR packs download on demand inside the desktop app. No weights are bundled in the installer.
+                  </p>
+                )}
+
+                {tinyasrError ? (
+                  <div
+                    role="alert"
+                    className="rounded-[var(--jy-radius-sm)] border border-[var(--jy-status-error)]/40 bg-[var(--jy-status-error)]/10 px-3 py-2 text-[11px] text-[var(--jy-status-error)]"
+                  >
+                    {tinyasrError}
+                  </div>
+                ) : null}
+                {tinyasrMessage ? (
+                  <p className="text-[11px] text-[var(--jy-text-secondary)]">{tinyasrMessage}</p>
+                ) : null}
+                <p className="text-[10px] text-[var(--jy-text-muted)]">
+                  TinyASR &amp; models: Apache-2.0 · Silero VAD: MIT · Training corpus: ESPnet YODAS v3 (CC BY 3.0). Single language per recording (no mixed-language code-switching yet).
+                </p>
               </section>
 
               <section className="jy-card p-5 space-y-3">

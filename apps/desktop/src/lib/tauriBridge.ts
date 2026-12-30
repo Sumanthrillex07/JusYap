@@ -191,6 +191,35 @@ export interface ModelListResult {
   providers: TranscriptionProviderMeta[];
 }
 
+export interface TinyAsrPackStatus {
+  pack_id: string;
+  display_name: string;
+  description: string;
+  size_bytes: number;
+  disk_bytes: number | null;
+  languages: string[];
+  recommended: boolean;
+  license: string;
+  installed: boolean;
+}
+
+export interface TinyAsrStatus {
+  models_dir: string;
+  vad_installed: boolean;
+  lid_installed: boolean;
+  active_pack_id: string | null;
+  packs: TinyAsrPackStatus[];
+}
+
+export interface TinyAsrDownloadProgress {
+  pack_id: string;
+  downloaded_bytes: number;
+  total_bytes: number;
+  percent: number;
+  status: string;
+  error?: string;
+}
+
 export interface SettingsSnapshot {
   default_writing_mode: WritingMode;
   minimize_to_tray: boolean;
@@ -332,6 +361,14 @@ export const desktopApi = {
     }),
   listModels: (modelsDir?: string) =>
     invokeCommand<ModelListResult>("list_models", { modelsDir: modelsDir ?? null }),
+  tinyasrStatus: () => invokeCommand<TinyAsrStatus>("tinyasr_status"),
+  tinyasrDownloadPack: (packId: string, userConsent: boolean) =>
+    invokeCommand<void>("tinyasr_download_pack", { packId, userConsent }),
+  tinyasrCancelDownload: (packId: string) =>
+    invokeCommand<boolean>("tinyasr_cancel_download", { packId }),
+  tinyasrDeletePack: (packId: string) =>
+    invokeCommand<boolean>("tinyasr_delete_pack", { packId }),
+  tinyasrUnload: () => invokeCommand<void>("tinyasr_unload"),
   downloadModel: (modelId: string, userConsent: boolean) =>
     invokeCommand<Record<string, unknown>>("download_model", { modelId, userConsent }),
   cancelModelDownload: (modelId: string) =>

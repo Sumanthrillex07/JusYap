@@ -15,6 +15,7 @@ pub mod logging;
 pub mod shortcuts;
 pub mod state;
 pub mod storage;
+pub mod tinyasr_engine;
 pub mod transform;
 pub mod tray;
 pub mod updater;
@@ -115,6 +116,9 @@ async fn cancel_operation(app: tauri::AppHandle, operation_id: String) -> Result
             if active.as_deref() == Some(operation_id.as_str()) {
                 *active = None;
             }
+        }
+        if state.tinyasr.cancel_recording(&operation_id) {
+            return Ok(BTreeMap::new());
         }
         state
             .supervisor
@@ -253,6 +257,10 @@ fn set_transcription_preferences(
     spoken_language: String,
     output_language: String,
 ) -> Result<(), String> {
+    if provider_id != "tinyasr" {
+        // Free ~120 MiB RAM immediately when user switches away from TinyASR.
+        state.tinyasr.unload();
+    }
     if let Ok(mut p) = state.transcription_provider.lock() {
         *p = provider_id.clone();
     }
@@ -266,6 +274,39 @@ fn set_transcription_preferences(
     state.persist_setting("spoken_language", &spoken_language);
     state.persist_setting("output_language", &output_language);
     Ok(())
+}
+
+#[tauri::command]
+fn tinyasr_status(state: State<'_, AppState>) -> tinyasr_engine::catalog::TinyAsrStatus {
+    state.tinyasr.manager.status(state.tinyasr.active_pack_id())
+}
+
+#[tauri::command]
+async fn tinyasr_download_pack(
+    app: tauri::AppHandle,
+    pack_id: String,
+    user_consent: bool,
+) -> Result<(), String> {
+    let manager = Arc::clone(&app.state::<AppState>().tinyasr.manager);
+    manager.download_pack(&app, &pack_id, user_consent).await
+}
+
+#[tauri::command]
+fn tinyasr_cancel_download(state: State<'_, AppState>, pack_id: String) -> bool {
+    state.tinyasr.manager.cancel_download(&pack_id)
+}
+
+#[tauri::command]
+fn tinyasr_delete_pack(state: State<'_, AppState>, pack_id: String) -> Result<bool, String> {
+    if state.tinyasr.active_pack_id().as_deref() == Some(pack_id.as_str()) {
+        state.tinyasr.unload();
+    }
+    state.tinyasr.manager.delete_pack(&pack_id)
+}
+
+#[tauri::command]
+fn tinyasr_unload(state: State<'_, AppState>) {
+    state.tinyasr.unload();
 }
 
 #[tauri::command]
@@ -544,6 +585,138 @@ fn clear_history(state: State<'_, AppState>) -> Result<(), String> {
         return Ok(());
     };
     store.clear_all()
+}
+
+pub(crate) fn handle_final_dictation_insertion(
+    ins_handle: tauri::AppHandle,
+    op_id: Option<String>,
+    text_owned: String,
+    original_owned: Option<String>,
+    mode_owned: Option<String>,
+) {
+    let mut recent_snapshot: Option<Vec<storage::RecentTranscript>> = None;
+    if let Some(s) = ins_handle.try_state::<AppState>() {
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as i64;
+        let h_mode = s.history_mode.lock().map(|m| *m).unwrap_or(storage::HistoryMode::Off);
+        if let Ok(guard) = s.history_store.lock() {
+            if let Some(store) = guard.as_ref() {
+                if let Err(err) = store.record_recent(
+                    &text_owned,
+                    mode_owned.as_deref(),
+                    None,
+                    now_ms,
+                ) {
+                    eprintln!("[storage] Failed to record recent transcript: {err}");
+                    let _ = ins_handle.emit(
+                        "recent://notice",
+                        format!("Could not save recent transcript: {err}"),
+                    );
+                }
+                match store.list_recent() {
+                    Ok(list) => recent_snapshot = Some(list),
+                    Err(err) => {
+                        eprintln!("[storage] Failed to list recent transcripts: {err}");
+                    }
+                }
+                if h_mode != storage::HistoryMode::Off {
+                    if let Err(err) = store.record(
+                        h_mode,
+                        &text_owned,
+                        original_owned.as_deref(),
+                        mode_owned.as_deref(),
+                        None,
+                        None,
+                        now_ms,
+                    ) {
+                        eprintln!("[storage] Failed to record history entry: {err}");
+                    }
+                }
+            }
+        }
+    }
+    if let Some(list) = recent_snapshot {
+        sync_recent_to_tray_and_ui(&ins_handle, list);
+    } else if let Some(s) = ins_handle.try_state::<AppState>() {
+        if let Ok(mut last) = s.last_transcript.lock() {
+            *last = Some(text_owned.clone());
+        }
+    }
+    let behavior = ins_handle
+        .state::<AppState>()
+        .insertion_behavior
+        .lock()
+        .map(|b| *b)
+        .unwrap_or(InsertionBehavior::AutoInsert);
+
+    if behavior == InsertionBehavior::PreviewBeforeInsert {
+        if let Some(s) = ins_handle.try_state::<AppState>() {
+            if let Ok(mut active) = s.active_operation_id.lock() {
+                if op_id.is_some() && *active == op_id {
+                    *active = None;
+                }
+            }
+        }
+        let _ = ins_handle.emit(
+            "insertion://preview",
+            serde_json::json!({ "operation_id": op_id, "text": text_owned }),
+        );
+        widget::schedule_hide_widget(ins_handle.clone(), 12_500);
+        return;
+    }
+
+    let target_hwnd = ins_handle.try_state::<AppState>().and_then(|s| {
+        op_id.as_deref().and_then(|id| {
+            s.target_window_handles.lock().ok().and_then(|mut m| m.remove(id))
+        })
+    });
+
+    let inserter = ClipboardTextInserter::new();
+    let clear_active = |handle: &tauri::AppHandle| {
+        if let Some(s) = handle.try_state::<AppState>() {
+            if let Ok(mut active) = s.active_operation_id.lock() {
+                if op_id.is_some() && *active == op_id {
+                    *active = None;
+                }
+            }
+        }
+    };
+    match inserter.insert_into(&text_owned, behavior, target_hwnd) {
+        Ok(outcome) => {
+            clear_active(&ins_handle);
+            let is_clipboard_only =
+                outcome.strategy == insertion::InsertionStrategy::ClipboardOnly;
+            let _ = ins_handle.emit(
+                "insertion://result",
+                serde_json::json!({
+                    "ok": true,
+                    "operation_id": op_id,
+                    "strategy": outcome.strategy,
+                    "message": outcome.message,
+                    "text": text_owned
+                }),
+            );
+            widget::schedule_hide_widget(
+                ins_handle.clone(),
+                if is_clipboard_only { 2800 } else { 1650 },
+            );
+        }
+        Err(err) => {
+            clear_active(&ins_handle);
+            let _ = ins_handle.emit(
+                "insertion://result",
+                serde_json::json!({
+                    "ok": false,
+                    "operation_id": op_id,
+                    "error": err.to_string(),
+                    "text": text_owned
+                }),
+            );
+            widget::schedule_hide_widget(ins_handle.clone(), 12_500);
+        }
+    }
 }
 
 fn sync_recent_to_tray_and_ui(app: &tauri::AppHandle, entries: Vec<storage::RecentTranscript>) {
@@ -1004,134 +1177,13 @@ pub fn run() {
                         let op_id = ev.operation_id.clone();
                         let ins_handle = emit_handle.clone();
                         std::thread::spawn(move || {
-                            let mut recent_snapshot: Option<Vec<storage::RecentTranscript>> = None;
-                            if let Some(s) = ins_handle.try_state::<AppState>() {
-                                let now_ms = std::time::SystemTime::now()
-                                    .duration_since(std::time::UNIX_EPOCH)
-                                    .unwrap_or_default()
-                                    .as_millis() as i64;
-                                let h_mode = s.history_mode.lock().map(|m| *m).unwrap_or(storage::HistoryMode::Off);
-                                if let Ok(guard) = s.history_store.lock() {
-                                    if let Some(store) = guard.as_ref() {
-                                        // Always persist the newest 10 final transcripts locally so
-                                        // nothing is ever lost when there is nowhere to insert.
-                                        if let Err(err) = store.record_recent(
-                                            &text_owned,
-                                            mode_owned.as_deref(),
-                                            None,
-                                            now_ms,
-                                        ) {
-                                            eprintln!("[storage] Failed to record recent transcript: {err}");
-                                            let _ = ins_handle.emit(
-                                                "recent://notice",
-                                                format!("Could not save recent transcript: {err}"),
-                                            );
-                                        }
-                                        match store.list_recent() {
-                                            Ok(list) => recent_snapshot = Some(list),
-                                            Err(err) => {
-                                                eprintln!("[storage] Failed to list recent transcripts: {err}");
-                                            }
-                                        }
-                                        if h_mode != storage::HistoryMode::Off {
-                                            if let Err(err) = store.record(
-                                                h_mode,
-                                                &text_owned,
-                                                original_owned.as_deref(),
-                                                mode_owned.as_deref(),
-                                                None,
-                                                None,
-                                                now_ms,
-                                            ) {
-                                                eprintln!("[storage] Failed to record history entry: {err}");
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            if let Some(list) = recent_snapshot {
-                                sync_recent_to_tray_and_ui(&ins_handle, list);
-                            } else if let Some(s) = ins_handle.try_state::<AppState>() {
-                                if let Ok(mut last) = s.last_transcript.lock() {
-                                    *last = Some(text_owned.clone());
-                                }
-                            }
-                            let behavior = ins_handle
-                                .state::<AppState>()
-                                .insertion_behavior
-                                .lock()
-                                .map(|b| *b)
-                                .unwrap_or(InsertionBehavior::AutoInsert);
-
-                            if behavior == InsertionBehavior::PreviewBeforeInsert {
-                                if let Some(s) = ins_handle.try_state::<AppState>() {
-                                    if let Ok(mut active) = s.active_operation_id.lock() {
-                                        if op_id.is_some() && *active == op_id {
-                                            *active = None;
-                                        }
-                                    }
-                                }
-                                let _ = ins_handle.emit(
-                                    "insertion://preview",
-                                    serde_json::json!({ "operation_id": op_id, "text": text_owned }),
-                                );
-                                // Rust safety timer ensures "Ready to copy" never stays stuck forever
-                                // on laptops where WebView2 throttles JS timers (still saved in Ctrl+Alt+V).
-                                widget::schedule_hide_widget(ins_handle.clone(), 12_500);
-                                return;
-                            }
-
-                            let target_hwnd = ins_handle.try_state::<AppState>().and_then(|s| {
-                                op_id.as_deref().and_then(|id| {
-                                    s.target_window_handles.lock().ok().and_then(|mut m| m.remove(id))
-                                })
-                            });
-
-                            let inserter = ClipboardTextInserter::new();
-                            let clear_active = |handle: &tauri::AppHandle| {
-                                if let Some(s) = handle.try_state::<AppState>() {
-                                    if let Ok(mut active) = s.active_operation_id.lock() {
-                                        if op_id.is_some() && *active == op_id {
-                                            *active = None;
-                                        }
-                                    }
-                                }
-                            };
-                            match inserter.insert_into(&text_owned, behavior, target_hwnd) {
-                                Ok(outcome) => {
-                                    clear_active(&ins_handle);
-                                    let is_clipboard_only =
-                                        outcome.strategy == insertion::InsertionStrategy::ClipboardOnly;
-                                    let _ = ins_handle.emit(
-                                        "insertion://result",
-                                        serde_json::json!({
-                                            "ok": true,
-                                            "operation_id": op_id,
-                                            "strategy": outcome.strategy,
-                                            "message": outcome.message,
-                                            "text": text_owned
-                                        }),
-                                    );
-                                    widget::schedule_hide_widget(
-                                        ins_handle.clone(),
-                                        if is_clipboard_only { 2800 } else { 1650 },
-                                    );
-                                }
-                                Err(err) => {
-                                    clear_active(&ins_handle);
-                                    // Preserve final text so user can copy it manually, and arm safety hide.
-                                    let _ = ins_handle.emit(
-                                        "insertion://result",
-                                        serde_json::json!({
-                                            "ok": false,
-                                            "operation_id": op_id,
-                                            "error": err.to_string(),
-                                            "text": text_owned
-                                        }),
-                                    );
-                                    widget::schedule_hide_widget(ins_handle.clone(), 12_500);
-                                }
-                            }
+                            handle_final_dictation_insertion(
+                                ins_handle,
+                                op_id,
+                                text_owned,
+                                original_owned,
+                                mode_owned,
+                            );
                         });
                     }
                 }
@@ -1229,6 +1281,11 @@ pub fn run() {
             set_default_writing_mode,
             set_minimize_to_tray,
             set_transcription_preferences,
+            tinyasr_status,
+            tinyasr_download_pack,
+            tinyasr_cancel_download,
+            tinyasr_delete_pack,
+            tinyasr_unload,
             list_models,
             download_model,
             cancel_model_download,
@@ -1271,6 +1328,8 @@ pub fn run() {
     app.run(|app_handle, event| {
         if let RunEvent::Exit = event {
             if let Some(state) = app_handle.try_state::<AppState>() {
+                state.tinyasr.cancel_active();
+                state.tinyasr.unload();
                 state.supervisor.shutdown();
             }
         }

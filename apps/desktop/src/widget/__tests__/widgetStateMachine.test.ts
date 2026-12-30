@@ -151,4 +151,29 @@ describe("widgetStateMachine", () => {
     expect(dismissStep.next.preservedText).toBeUndefined();
     expect(dismissStep.clearTimers).toBe(true);
   });
+
+  it("streams live partial transcripts into recording_live and clears on dismiss", () => {
+    let s = reduceWidgetState(
+      createInitialWidgetState(8),
+      { type: "ipc", event: "recording.started", operationId: "op-6", payload: { writing_mode: "smart" } },
+      8,
+    ).next;
+
+    const live = reduceWidgetState(
+      s,
+      {
+        type: "ipc",
+        event: "transcription.progress",
+        operationId: "op-6",
+        payload: { is_live: true, partial_text: "hello from tinyasr" },
+      },
+      8,
+    );
+    expect(live.next.state).toBe("recording_live");
+    expect(live.next.liveTranscript).toBe("hello from tinyasr");
+    expect(live.armWatchdog).toBeUndefined();
+
+    const dismissed = reduceWidgetState(live.next, { type: "dismiss" }, 8);
+    expect(dismissed.next.liveTranscript).toBeUndefined();
+  });
 });

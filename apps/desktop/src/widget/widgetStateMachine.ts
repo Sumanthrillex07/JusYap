@@ -7,6 +7,7 @@ export interface WidgetViewState {
   elapsedMs: number;
   levels: number[];
   progress: number;
+  liveTranscript?: string;
   successMessage?: string;
   errorMessage?: string;
   preservedText?: string;
@@ -65,6 +66,7 @@ export function reduceWidgetState(
         activeOpId: null,
         state: "hidden",
         levels: emptyLevels(),
+        liveTranscript: undefined,
         successMessage: undefined,
         errorMessage: undefined,
         preservedText: undefined,
@@ -197,6 +199,7 @@ export function reduceWidgetState(
         elapsedMs: 0,
         levels: emptyLevels(),
         progress: 0,
+        liveTranscript: undefined,
         successMessage: undefined,
         errorMessage: undefined,
         preservedText: undefined,
@@ -235,6 +238,17 @@ export function reduceWidgetState(
   }
 
   if (ev === "transcription.progress") {
+    const isLive = Boolean(payload.is_live);
+    const partial = typeof payload.partial_text === "string" ? payload.partial_text : undefined;
+    if (isLive && partial !== undefined) {
+      return {
+        next: {
+          ...current,
+          liveTranscript: partial,
+          state: "recording_live",
+        },
+      };
+    }
     return {
       next: {
         ...current,

@@ -79,6 +79,59 @@ pub fn start_recording_op(app: &AppHandle) -> Result<String, String> {
         .map(|s| s.clone())
         .unwrap_or_else(|_| "groq_whisper".to_string());
 
+    if stt_provider == "tinyasr" {
+        let enabled_dict = state
+            .history_store
+            .lock()
+            .ok()
+            .and_then(|g| {
+                g.as_ref()
+                    .and_then(|store| store.list_dictionary_entries(None, None, true).ok())
+            })
+            .unwrap_or_default();
+        let enh_enabled = state.enhancement_enabled.lock().map(|e| *e).unwrap_or(true);
+        let enh_provider = state
+            .primary_enhancement_provider
+            .lock()
+            .map(|p| p.clone())
+            .unwrap_or_else(|_| "groq".to_string());
+        let enh_fallback_provider = state
+            .fallback_enhancement_provider
+            .lock()
+            .ok()
+            .and_then(|f| f.clone())
+            .filter(|s| !s.trim().is_empty());
+        let app_name = ctx.as_ref().map(|c| c.app_name.clone());
+
+        if let Err(err) = start_tinyasr_session(
+            app,
+            crate::tinyasr_engine::engine::TinyAsrSessionConfig {
+                operation_id: op_id.clone(),
+                spoken_language: spoken_lang,
+                writing_mode: mode.clone(),
+                device_name_hint: None,
+                dictionary_entries: enabled_dict,
+            },
+            output_lang,
+            enh_enabled,
+            enh_provider,
+            enh_fallback_provider,
+            app_name,
+            false,
+        ) {
+            if let Ok(mut targets) = state.target_window_handles.lock() {
+                targets.remove(&op_id);
+            }
+            return Err(err);
+        }
+
+        if let Ok(mut active) = state.active_operation_id.lock() {
+            *active = Some(op_id.clone());
+        }
+        let _ = app.emit("recording://state", serde_json::json!({ "recording": true, "operation_id": op_id }));
+        return Ok(op_id);
+    }
+
     // Look up matching API key from OS keychain (reuse Groq/OpenAI keys seamlessly).
     let stt_api_key = match stt_provider.as_str() {
         "groq_whisper" => crate::credentials::get_api_key("groq_whisper")
@@ -168,6 +221,300 @@ pub fn start_recording_op(app: &AppHandle) -> Result<String, String> {
     Ok(op_id)
 }
 
+pub fn start_tinyasr_session(
+    app: &AppHandle,
+    cfg: crate::tinyasr_engine::engine::TinyAsrSessionConfig,
+    output_lang: String,
+    enh_enabled: bool,
+    enh_provider: String,
+    enh_fallback_provider: Option<String>,
+    app_name: Option<String>,
+    is_transform_op: bool,
+) -> Result<(), String> {
+    use crate::tinyasr_engine::apply_dictionary_rust;
+    use crate::tinyasr_engine::engine::{to_ipc_event_json, TinyAsrEvent};
+
+    let state = app.state::<AppState>();
+    let tinyasr = std::sync::Arc::clone(&state.tinyasr);
+    let handle = app.clone();
+    let dict_entries = cfg.dictionary_entries.clone();
+    let writing_mode = cfg.writing_mode.clone();
+
+    tinyasr.start_recording(cfg, move |ev| {
+        let emit_ev = |name: &str, op_id: &str, payload: Value| {
+            let msg = to_ipc_event_json(name, op_id, payload);
+            if is_transform_op {
+                let _ = handle.emit_to("transform", "ipc://event", msg);
+            } else {
+                let _ = handle.emit("ipc://event", msg);
+            }
+        };
+
+        match ev {
+            TinyAsrEvent::RecordingStarted { op_id, writing_mode: wm } => {
+                if !is_transform_op {
+                    let (prefs, target_hwnd) = handle
+                        .try_state::<AppState>()
+                        .map(|s| {
+                            let p = s.widget.lock().ok().map(|w| w.clone()).unwrap_or_default();
+                            let h = s.target_window_handles.lock().ok().and_then(|m| m.get(&op_id).copied());
+                            (p, h)
+                        })
+                        .unwrap_or_default();
+                    let w_handle = handle.clone();
+                    let _ = handle.run_on_main_thread(move || {
+                        crate::widget::show_and_position_widget_for(&w_handle, &prefs, target_hwnd);
+                    });
+                }
+                emit_ev(
+                    "recording.started",
+                    &op_id,
+                    serde_json::json!({
+                        "operation_id": op_id,
+                        "sample_rate_hz": 16000,
+                        "writing_mode": wm
+                    }),
+                );
+            }
+            TinyAsrEvent::AudioLevel { op_id, rms, peak, elapsed_ms, is_speech } => {
+                emit_ev(
+                    "audio.level",
+                    &op_id,
+                    serde_json::json!({
+                        "operation_id": op_id,
+                        "rms": rms,
+                        "peak": peak,
+                        "elapsed_ms": elapsed_ms,
+                        "is_speech": is_speech
+                    }),
+                );
+            }
+            TinyAsrEvent::LivePartial { op_id, partial_text } => {
+                emit_ev(
+                    "transcription.progress",
+                    &op_id,
+                    serde_json::json!({
+                        "operation_id": op_id,
+                        "chunk_index": 0,
+                        "total_chunks": 1,
+                        "percent": 50.0,
+                        "partial_text": partial_text,
+                        "is_live": true
+                    }),
+                );
+            }
+            TinyAsrEvent::RecordingWarning { op_id, code, message } => {
+                emit_ev(
+                    "recording.warning",
+                    &op_id,
+                    serde_json::json!({
+                        "operation_id": op_id,
+                        "code": code,
+                        "message": message
+                    }),
+                );
+            }
+            TinyAsrEvent::RecordingStopped { op_id, bytes_captured } => {
+                if let Some(s) = handle.try_state::<AppState>() {
+                    if let Ok(mut active) = s.active_operation_id.lock() {
+                        if active.as_deref() == Some(op_id.as_str()) {
+                            *active = None;
+                        }
+                    }
+                }
+                emit_ev(
+                    "recording.stopped",
+                    &op_id,
+                    serde_json::json!({
+                        "operation_id": op_id,
+                        "bytes_captured": bytes_captured
+                    }),
+                );
+            }
+            TinyAsrEvent::Cancelled { op_id } => {
+                if let Some(s) = handle.try_state::<AppState>() {
+                    if let Ok(mut active) = s.active_operation_id.lock() {
+                        if active.as_deref() == Some(op_id.as_str()) {
+                            *active = None;
+                        }
+                    }
+                    if let Ok(mut targets) = s.target_window_handles.lock() {
+                        targets.remove(&op_id);
+                    }
+                }
+                emit_ev(
+                    "operation.cancelled",
+                    &op_id,
+                    serde_json::json!({
+                        "operation_id": op_id,
+                        "was_active": true,
+                        "reason": "user_cancelled"
+                    }),
+                );
+                if !is_transform_op {
+                    crate::widget::schedule_hide_widget(handle.clone(), 1050);
+                }
+            }
+            TinyAsrEvent::Error { op_id, code, message } => {
+                if let Some(s) = handle.try_state::<AppState>() {
+                    if let Ok(mut active) = s.active_operation_id.lock() {
+                        if active.as_deref() == Some(op_id.as_str()) {
+                            *active = None;
+                        }
+                    }
+                    if let Ok(mut targets) = s.target_window_handles.lock() {
+                        targets.remove(&op_id);
+                    }
+                }
+                if is_transform_op {
+                    if let Some(s) = handle.try_state::<AppState>() {
+                        if let Ok(mut guard) = s.transform_session.lock() {
+                            guard.phase = crate::transform::TransformPhase::Error;
+                            guard.error = Some(message.clone());
+                            crate::transform::emit_transform_state(&handle, &guard);
+                        }
+                    }
+                }
+                emit_ev(
+                    "engine.error",
+                    &op_id,
+                    serde_json::json!({
+                        "code": code,
+                        "message": message,
+                        "recoverable": true
+                    }),
+                );
+                if !is_transform_op {
+                    crate::widget::schedule_hide_widget(handle.clone(), 3700);
+                }
+            }
+            TinyAsrEvent::Completed {
+                op_id,
+                transcript,
+                detected_language,
+                duration_ms,
+                model_id,
+            } => {
+                // Stage 2 (Post-STT): pure Rust boundary-safe dictionary pass (works fully offline).
+                let cleaned = apply_dictionary_rust(&transcript, &dict_entries, &writing_mode);
+                emit_ev(
+                    "transcription.completed",
+                    &op_id,
+                    serde_json::json!({
+                        "operation_id": op_id,
+                        "transcript": cleaned,
+                        "detected_language": detected_language,
+                        "provider_id": "tinyasr",
+                        "model_id": model_id,
+                        "duration_ms": duration_ms
+                    }),
+                );
+                let trimmed = cleaned.trim().to_string();
+                if trimmed.is_empty() {
+                    return;
+                }
+                if is_transform_op {
+                    let t_handle = handle.clone();
+                    std::thread::spawn(move || {
+                        let _ = crate::transform::run_transform_ai(&t_handle, trimmed);
+                    });
+                    return;
+                }
+
+                // Stage 3 (Optional LLM enhancement via existing Python sidecar; never silent fallback).
+                let ins_handle = handle.clone();
+                let dict_for_enh = dict_entries.clone();
+                let wm_for_enh = writing_mode.clone();
+                let out_lang = output_lang.clone();
+                let enh_prov = enh_provider.clone();
+                let enh_fb = enh_fallback_provider.clone();
+                let app_n = app_name.clone();
+                std::thread::spawn(move || {
+                    let mut final_text = trimmed.clone();
+                    let enh_key = crate::credentials::get_api_key(&enh_prov);
+                    if enh_enabled && (enh_prov == "ollama" || enh_key.is_some()) {
+                        let mut params = BTreeMap::new();
+                        params.insert("operation_id".to_string(), Value::String(op_id.clone()));
+                        params.insert("transcript".to_string(), Value::String(trimmed.clone()));
+                        params.insert("provider_id".to_string(), Value::String(enh_prov.clone()));
+                        params.insert("writing_mode".to_string(), Value::String(wm_for_enh.clone()));
+                        params.insert("output_language".to_string(), Value::String(out_lang));
+                        if let Some(k) = enh_key {
+                            params.insert("api_key".to_string(), Value::String(k));
+                        }
+                        if let Some(fb) = enh_fb {
+                            params.insert("fallback_provider_id".to_string(), Value::String(fb.clone()));
+                            if let Some(fb_k) = crate::credentials::get_api_key(&fb) {
+                                params.insert("fallback_api_key".to_string(), Value::String(fb_k));
+                            }
+                        }
+                        if let Some(an) = app_n {
+                            params.insert("app_name".to_string(), Value::String(an));
+                        }
+                        if !dict_for_enh.is_empty() {
+                            if let Ok(val) = serde_json::to_value(&dict_for_enh) {
+                                params.insert("dictionary_entries".to_string(), val);
+                            }
+                        }
+                        let _ = ins_handle.emit(
+                            "ipc://event",
+                            to_ipc_event_json(
+                                "enhancement.started",
+                                &op_id,
+                                serde_json::json!({
+                                    "operation_id": op_id,
+                                    "provider_id": enh_prov,
+                                    "model_id": "recommended",
+                                    "writing_mode": wm_for_enh
+                                }),
+                            ),
+                        );
+                        if let Some(s) = ins_handle.try_state::<AppState>() {
+                            if let Ok(res) = s.supervisor.request(
+                                "enhancement.enhance",
+                                params,
+                                Duration::from_secs(30),
+                            ) {
+                                if let Some(enhanced) = res.get("enhanced_text").and_then(|v| v.as_str()) {
+                                    if !enhanced.trim().is_empty() {
+                                        final_text = apply_dictionary_rust(
+                                            enhanced,
+                                            &dict_for_enh,
+                                            &wm_for_enh,
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    let _ = ins_handle.emit(
+                        "ipc://event",
+                        to_ipc_event_json(
+                            "insertion.request",
+                            &op_id,
+                            serde_json::json!({
+                                "operation_id": op_id,
+                                "text": final_text,
+                                "original_text": trimmed,
+                                "writing_mode": wm_for_enh,
+                                "preserve_original": true
+                            }),
+                        ),
+                    );
+                    crate::handle_final_dictation_insertion(
+                        ins_handle,
+                        Some(op_id),
+                        final_text,
+                        Some(trimmed),
+                        Some(wm_for_enh),
+                    );
+                });
+            }
+        }
+    })
+}
+
 pub fn stop_recording_op(app: &AppHandle) -> Result<String, String> {
     let state = app.state::<AppState>();
     let op_id = {
@@ -177,6 +524,11 @@ pub fn stop_recording_op(app: &AppHandle) -> Result<String, String> {
             .map_err(|_| "state lock poisoned".to_string())?;
         active.take().ok_or_else(|| "No active recording.".to_string())?
     };
+
+    if state.tinyasr.stop_recording(&op_id) {
+        let _ = app.emit("recording://state", serde_json::json!({ "recording": false, "operation_id": op_id }));
+        return Ok(op_id);
+    }
 
     let mut params = BTreeMap::new();
     params.insert("operation_id".to_string(), Value::String(op_id.clone()));

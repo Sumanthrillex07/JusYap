@@ -331,6 +331,45 @@ pub fn start_instruction_recording(app: &AppHandle) -> Result<String, String> {
         })
         .unwrap_or_default();
 
+    // Record op_id BEFORE starting capture so the `recording.started` event
+    // is immediately recognized as a transform op (never triggering the bottom dictation pill).
+    update_session(app, |s| {
+        s.phase = TransformPhase::RecordingInstruction;
+        s.operation_id = Some(op_id.clone());
+        s.error = None;
+        s.message = None;
+    });
+
+    if stt_provider == "tinyasr" {
+        if let Err(err) = crate::shortcuts::start_tinyasr_session(
+            app,
+            crate::tinyasr_engine::engine::TinyAsrSessionConfig {
+                operation_id: op_id.clone(),
+                spoken_language: spoken_lang,
+                writing_mode: "standard".to_string(),
+                device_name_hint: None,
+                dictionary_entries: enabled_dict,
+            },
+            output_lang,
+            false,
+            "groq".to_string(),
+            None,
+            None,
+            true,
+        ) {
+            update_session(app, |s| {
+                s.phase = TransformPhase::SelectionCaptured;
+                s.operation_id = None;
+                s.error = Some(err.clone());
+            });
+            return Err(err);
+        }
+        if let Ok(mut active) = state.active_operation_id.lock() {
+            *active = Some(op_id.clone());
+        }
+        return Ok(op_id);
+    }
+
     let mut params = BTreeMap::new();
     params.insert("operation_id".to_string(), Value::String(op_id.clone()));
     params.insert("recording_mode".to_string(), Value::String("toggle".to_string()));
@@ -351,16 +390,6 @@ pub fn start_instruction_recording(app: &AppHandle) -> Result<String, String> {
             params.insert("dictionary_entries".to_string(), val);
         }
     }
-
-    // Record op_id BEFORE calling `recording.start` so the `recording.started` event
-    // emitted by Python during the request is immediately recognized as a transform op
-    // (never triggering the bottom dictation pill).
-    update_session(app, |s| {
-        s.phase = TransformPhase::RecordingInstruction;
-        s.operation_id = Some(op_id.clone());
-        s.error = None;
-        s.message = None;
-    });
 
     if let Err(err) = state
         .supervisor
@@ -394,6 +423,13 @@ pub fn stop_instruction_recording(app: &AppHandle) -> Result<(), String> {
         if active.as_deref() == Some(op_id.as_str()) {
             *active = None;
         }
+    }
+
+    if state.tinyasr.stop_recording(&op_id) {
+        update_session(app, |s| {
+            s.phase = TransformPhase::TranscribingInstruction;
+        });
+        return Ok(());
     }
 
     let mut params = BTreeMap::new();
@@ -664,7 +700,9 @@ pub fn cancel_transform(app: &AppHandle) {
         .ok()
         .and_then(|s| s.operation_id.clone());
     if let Some(id) = op_id {
-        let _ = state.supervisor.cancel_operation(&id);
+        if !state.tinyasr.cancel_recording(&id) {
+            let _ = state.supervisor.cancel_operation(&id);
+        }
         if let Ok(mut active) = state.active_operation_id.lock() {
             if active.as_deref() == Some(id.as_str()) {
                 *active = None;

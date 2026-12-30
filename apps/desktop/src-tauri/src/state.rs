@@ -4,12 +4,14 @@ use crate::context::mapping::{default_mappings, AppModeMapping};
 use crate::insertion::InsertionBehavior;
 use crate::ipc::supervisor::{EngineSupervisor, SupervisorStatus};
 use crate::storage::{HistoryMode, HistoryStore};
+use crate::tinyasr_engine::engine::TinyAsrEngine;
+use crate::tinyasr_engine::manager::TinyAsrManager;
 use crate::transform::TransformSession;
 use crate::widget::WidgetPreferences;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 pub const WRITING_MODES: &[&str] = &["standard", "smart", "professional", "developer", "casual"];
 
@@ -68,6 +70,7 @@ pub struct SettingsSnapshot {
 
 pub struct AppState {
     pub supervisor: EngineSupervisor,
+    pub tinyasr: Arc<TinyAsrEngine>,
     pub default_writing_mode: Mutex<String>,
     pub minimize_to_tray: Mutex<bool>,
     pub insertion_behavior: Mutex<InsertionBehavior>,
@@ -105,6 +108,7 @@ impl AppState {
     pub fn new() -> Self {
         Self {
             supervisor: EngineSupervisor::new(),
+            tinyasr: Arc::new(TinyAsrEngine::new(Arc::new(TinyAsrManager::default_manager()))),
             default_writing_mode: Mutex::new("smart".to_string()),
             minimize_to_tray: Mutex::new(true),
             insertion_behavior: Mutex::new(InsertionBehavior::AutoInsert),

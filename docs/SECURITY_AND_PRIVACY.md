@@ -7,7 +7,9 @@
 
 ## Cloud Disclosures
 - No silent switching from local to cloud providers.
-- Cloud transcription/enhancement clearly informs users that audio/text leaves the device to their chosen provider.
+- Local providers (`tinyasr`, `whisper_cpp`, and local `ollama` enhancement) process audio/text **100% offline** once their model files are downloaded.
+- Cloud transcription (`groq_whisper`, `openai_whisper`) and cloud LLM enhancement **still require internet access** and clearly inform users that audio/text leaves the device to their chosen provider.
+- TinyASR language packs download on demand only with explicit user consent (`user_consent: true`) from the pinned Apache-2.0 `dkaraush/tinyasr` commit (`c2e03f26442ab2e4b9e14c3919a85eede2f86d84`). No model weights are bundled in the installer.
 
 ## Credential Security
 - API keys use OS-native secure storage:

@@ -2,9 +2,9 @@ export const LINKS = {
   github: "https://github.com/Sumanthrillex07/JusYap",
   releases: "https://github.com/Sumanthrillex07/JusYap/releases/latest",
   downloadWindowsExe:
-    "https://github.com/Sumanthrillex07/JusYap/releases/download/v0.1.18/JusYap_0.1.18_x64-setup.exe",
+    "https://github.com/Sumanthrillex07/JusYap/releases/download/v0.1.19/JusYap_0.1.19_x64-setup.exe",
   downloadWindowsMsi:
-    "https://github.com/Sumanthrillex07/JusYap/releases/download/v0.1.18/JusYap_0.1.18_x64_en-US.msi",
+    "https://github.com/Sumanthrillex07/JusYap/releases/download/v0.1.19/JusYap_0.1.19_x64_en-US.msi",
   license: "https://github.com/Sumanthrillex07/JusYap/blob/main/LICENSE",
   contactEmail: "sumanthrillex07@gmail.com",
 } as const;

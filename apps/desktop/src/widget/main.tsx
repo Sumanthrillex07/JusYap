@@ -193,6 +193,7 @@ function WidgetApp() {
       elapsedMs={view.elapsedMs}
       levels={view.levels}
       progressPercent={view.progress}
+      liveTranscript={view.liveTranscript}
       successMessage={view.successMessage}
       errorMessage={view.errorMessage}
       preservedText={view.preservedText}

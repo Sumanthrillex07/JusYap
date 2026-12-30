@@ -74,6 +74,12 @@ describe("JusYap Phase 1 Settings Shell", () => {
     const groqBtn = screen.getByRole("button", { name: /Groq Whisper/i });
     fireEvent.click(groqBtn);
     expect(groqBtn).toHaveAttribute("aria-pressed", "true");
+    // Option A: hide Faster-Whisper unless the runtime reports it as installed.
+    expect(screen.queryByRole("button", { name: /Faster-Whisper/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /TinyASR/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /whisper\.cpp/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /OpenAI Transcription/i })).toBeInTheDocument();
+    expect(screen.getByText("TinyASR Packs")).toBeInTheDocument();
   });
 
   it("displays AI enhancement providers in exact spec order and writing toggle", () => {
