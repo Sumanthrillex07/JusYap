@@ -408,6 +408,8 @@ export const desktopApi = {
     ),
   showWidget: () => invokeCommand<void>("show_widget"),
   hideWidget: () => invokeCommand<void>("hide_widget"),
+  setWidgetExpanded: (expanded: boolean) =>
+    invokeCommand<void>("set_widget_expanded", { expanded }),
   getActiveAppContext: () => invokeCommand<DetectedAppContext>("get_active_app_context"),
   setAppMappings: (mappings: AppModeMapping[]) =>
     invokeCommand<AppModeMapping[]>("set_app_mappings", { mappings }),

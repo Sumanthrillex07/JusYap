@@ -546,10 +546,18 @@ pub fn stop_recording_op(app: &AppHandle) -> Result<String, String> {
             .active_operation_id
             .lock()
             .map_err(|_| "state lock poisoned".to_string())?;
-        active.take().ok_or_else(|| "No active recording.".to_string())?
+        active.take()
     };
 
-    if state.tinyasr.stop_recording(&op_id) {
+    let Some(op_id) = op_id else {
+        if state.tinyasr.stop_active() {
+            let _ = app.emit("recording://state", serde_json::json!({ "recording": false }));
+            return Ok("tinyasr-active".to_string());
+        }
+        return Err("No active recording.".to_string());
+    };
+
+    if state.tinyasr.stop_recording(&op_id) || state.tinyasr.stop_active() {
         let _ = app.emit("recording://state", serde_json::json!({ "recording": false, "operation_id": op_id }));
         return Ok(op_id);
     }

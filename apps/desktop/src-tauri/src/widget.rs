@@ -54,9 +54,18 @@ impl Default for WidgetPreferences {
 
 pub fn dimensions_for(size: WidgetSize) -> (f64, f64) {
     match size {
-        WidgetSize::Compact => (280.0, 62.0),
-        WidgetSize::Normal => (340.0, 76.0),
-        WidgetSize::Large => (420.0, 92.0),
+        WidgetSize::Compact => (300.0, 62.0),
+        WidgetSize::Normal => (368.0, 72.0),
+        WidgetSize::Large => (432.0, 84.0),
+    }
+}
+
+pub fn dimensions_for_expanded(size: WidgetSize, expanded: bool) -> (f64, f64) {
+    let (w, h) = dimensions_for(size);
+    if expanded {
+        (w, h + 28.0)
+    } else {
+        (w, h)
     }
 }
 
@@ -78,12 +87,22 @@ pub fn compute_widget_rect(
     size: WidgetSize,
     position: WidgetPosition,
 ) -> (i32, i32, i32, i32) {
+    compute_widget_rect_expanded(work_area, raw_scale, size, position, false)
+}
+
+pub fn compute_widget_rect_expanded(
+    work_area: WorkArea,
+    raw_scale: f64,
+    size: WidgetSize,
+    position: WidgetPosition,
+    expanded: bool,
+) -> (i32, i32, i32, i32) {
     let scale = if raw_scale.is_finite() && raw_scale > 0.0 {
         raw_scale.clamp(0.75, 4.0)
     } else {
         1.0
     };
-    let (w, h) = dimensions_for(size);
+    let (w, h) = dimensions_for_expanded(size, expanded);
     let margin_x = (24.0 * scale).round() as i32;
     let margin_y = (28.0 * scale).round() as i32;
 
@@ -292,6 +311,44 @@ pub fn show_and_position_widget(app: &AppHandle, prefs: &WidgetPreferences) {
     show_and_position_widget_for(app, prefs, None);
 }
 
+/// Resize the floating widget cleanly (anchored to its top or bottom edge) when
+/// live streaming transcript text appears or clears, without stealing focus.
+pub fn set_widget_expanded(
+    app: &AppHandle,
+    prefs: &WidgetPreferences,
+    preferred_hwnd: Option<isize>,
+    expanded: bool,
+) {
+    let Some(win) = app.get_webview_window("widget") else {
+        return;
+    };
+    let (w, h) = dimensions_for_expanded(prefs.size, expanded);
+
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::Graphics::Gdi::UpdateWindow;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE,
+        };
+        if let Ok(hwnd_wrap) = win.hwnd() {
+            let hwnd = hwnd_wrap.0 as windows_sys::Win32::Foundation::HWND;
+            let fallback_scale = win.scale_factor().unwrap_or(1.0);
+            if let Some(area) = active_monitor_work_area(preferred_hwnd) {
+                let target_scale = scale_factor_for_work_area(app, area, fallback_scale);
+                let (px, py, pw, ph) =
+                    compute_widget_rect_expanded(area, target_scale, prefs.size, prefs.position, expanded);
+                unsafe {
+                    SetWindowPos(hwnd, HWND_TOPMOST, px, py, pw, ph, SWP_NOACTIVATE);
+                    UpdateWindow(hwnd);
+                }
+                return;
+            }
+        }
+    }
+
+    let _ = win.set_size(LogicalSize::new(w, h));
+}
+
 pub fn hide_widget(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("widget") {
         #[cfg(target_os = "windows")]
@@ -371,13 +428,20 @@ mod tests {
         for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
             let (x, y, pw, ph) =
                 compute_widget_rect(fhd, scale, WidgetSize::Normal, WidgetPosition::BottomCenter);
-            assert_eq!(pw, (340.0 * scale).round() as i32);
-            assert_eq!(ph, (76.0 * scale).round() as i32);
+            assert_eq!(pw, (368.0 * scale).round() as i32);
+            assert_eq!(ph, (72.0 * scale).round() as i32);
             assert!(x >= fhd.left && x + pw <= fhd.left + fhd.width);
             assert!(y >= fhd.top && y + ph <= fhd.top + fhd.height);
             // Must remain centered within 1px rounding tolerance.
             assert!(((x + pw / 2) - (fhd.left + fhd.width / 2)).abs() <= 1);
         }
+        // Expanded live-transcript height keeps bottom edge anchored cleanly.
+        let (_, y1, _, ph1) =
+            compute_widget_rect_expanded(fhd, 1.5, WidgetSize::Normal, WidgetPosition::BottomCenter, false);
+        let (_, y2, _, ph2) =
+            compute_widget_rect_expanded(fhd, 1.5, WidgetSize::Normal, WidgetPosition::BottomCenter, true);
+        assert_eq!(y1 + ph1, y2 + ph2);
+        assert_eq!(ph2 - ph1, (28.0 * 1.5_f64).round() as i32);
     }
 
     #[test]
@@ -397,7 +461,7 @@ mod tests {
 
         let (nx, ny, npw, nph) =
             compute_widget_rect(tiny, f64::NAN, WidgetSize::Compact, WidgetPosition::TopCenter);
-        assert_eq!(npw, 280);
+        assert_eq!(npw, 300);
         assert_eq!(nph, 62);
         assert!(nx >= 0 && ny >= 0);
     }

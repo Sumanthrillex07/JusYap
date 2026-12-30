@@ -13,21 +13,45 @@ describe("FloatingWidget", () => {
   });
 
   it("renders distinct states and drives waveform strictly from real levels", () => {
+    const onStop = vi.fn();
+    const onCancel = vi.fn();
     const { rerender } = render(
       <FloatingWidget
         state="recording"
         writingMode="developer"
         elapsedMs={12_000}
         levels={[0, 0.5, ...Array(6).fill(0)]}
+        onStop={onStop}
+        onCancel={onCancel}
       />,
     );
     expect(screen.getByText("0:12")).toBeInTheDocument();
-    expect(screen.getByText("developer")).toBeInTheDocument();
+    // Mode badge hides while Stop/Cancel are shown so pills never crowd or overlap.
+    expect(screen.queryByText("developer")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Stop recording" }));
+    expect(onStop).toHaveBeenCalledTimes(1);
 
     const silentBar = screen.getByTestId("wave-sample-0");
     const loudBar = screen.getByTestId("wave-sample-1");
     expect(silentBar.style.height).toBe("14%"); // flat rest when RMS is 0
     expect(parseInt(loudBar.style.height, 10)).toBeGreaterThan(50);
+
+    // Live transcript renders on its own truncated row without clipping controls.
+    rerender(
+      <FloatingWidget
+        state="recording_live"
+        writingMode="casual"
+        elapsedMs={3_000}
+        levels={Array(18).fill(0.4)}
+        waveformStyle="dots"
+        liveTranscript="Hello, how are you?"
+        onStop={onStop}
+        onCancel={onCancel}
+      />,
+    );
+    expect(screen.getByText("0:03")).toBeInTheDocument();
+    expect(screen.getByText("Hello, how are you?")).toBeInTheDocument();
+    expect(screen.queryByText("casual")).not.toBeInTheDocument();
 
     for (const [st, expected] of [
       ["appearing", /Ready/i],
@@ -41,6 +65,7 @@ describe("FloatingWidget", () => {
         <FloatingWidget state={st} writingMode="smart" elapsedMs={0} levels={zeroLevels} />,
       );
       expect(screen.getByText(expected)).toBeInTheDocument();
+      expect(screen.getByText("smart")).toBeInTheDocument();
     }
   });
 

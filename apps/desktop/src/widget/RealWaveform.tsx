@@ -30,7 +30,7 @@ export function RealWaveform({
     <div
       role="img"
       aria-label="Real-time microphone input waveform"
-      className="flex items-center gap-[3px] h-7"
+      className="flex items-center justify-end gap-[3px] h-6 min-w-0 w-full overflow-hidden"
     >
       {samples.map((raw, idx) => {
         const clamped = Math.max(0, Math.min(1, Number.isFinite(raw) ? raw : 0));
@@ -40,7 +40,7 @@ export function RealWaveform({
         const isActive = clamped > 0.015;
 
         if (style === "dots") {
-          const sizePx = Math.round(4 + visual * 8);
+          const sizePx = Math.round(3 + visual * 4);
           return (
             <span
               key={idx}

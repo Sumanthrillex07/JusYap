@@ -20,6 +20,7 @@ function WidgetApp() {
     createInitialWidgetState(WAVEFORM_BARS),
   );
   const viewRef = useRef<WidgetViewState>(view);
+  const expandedRef = useRef(false);
   const hideTimerRef = useRef<number | null>(null);
   const watchdogRef = useRef<number | null>(null);
   const dispatchRef = useRef<((action: WidgetAction) => void) | null>(null);
@@ -34,6 +35,12 @@ function WidgetApp() {
 
   useEffect(() => {
     viewRef.current = view;
+    if (!isTauriRuntime()) return;
+    const shouldExpand = view.state === "recording_live" && Boolean(view.liveTranscript?.trim());
+    if (shouldExpand !== expandedRef.current) {
+      expandedRef.current = shouldExpand;
+      void desktopApi.setWidgetExpanded(shouldExpand).catch(() => {});
+    }
   }, [view]);
 
   useEffect(() => {
@@ -203,11 +210,17 @@ function WidgetApp() {
       animationLevel={prefs.animation_level as AnimationLevel}
       reducedMotion={prefs.reduced_motion}
       onStop={() => {
-        if (isTauriRuntime()) void desktopApi.stopRecording();
+        if (isTauriRuntime()) {
+          void desktopApi.stopRecording().catch((err) => {
+            console.error("[widget] stopRecording failed:", err);
+          });
+        }
       }}
       onCancel={() => {
         if (isTauriRuntime() && view.activeOpId) {
-          void desktopApi.cancelOperation(view.activeOpId);
+          void desktopApi.cancelOperation(view.activeOpId).catch((err) => {
+            console.error("[widget] cancelOperation failed:", err);
+          });
         }
       }}
       onCopyPreserved={(text) => {

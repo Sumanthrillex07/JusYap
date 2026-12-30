@@ -497,6 +497,19 @@ impl TinyAsrEngine {
                                         cancelled = true;
                                         break;
                                     }
+                                    if stop_w.load(Ordering::SeqCst) {
+                                        // Drop stream immediately so no new audio arrives, drain buffered chunks.
+                                        drop(stream_opt.take());
+                                        while let Ok(chunk) = rx.try_recv() {
+                                            if cancel_w.load(Ordering::SeqCst) {
+                                                cancelled = true;
+                                                break;
+                                            }
+                                            let evs = session.push(&chunk);
+                                            handle_events(evs, &mut committed_words, &mut replaced_words, &mut last_partial, &*err_cb);
+                                        }
+                                        break;
+                                    }
                                     if total_samples >= HARD_LIMIT_SAMPLES {
                                         err_cb(TinyAsrEvent::RecordingWarning {
                                             op_id: op_id.clone(),
@@ -631,6 +644,16 @@ impl TinyAsrEngine {
                     s.stop_flag.store(true, Ordering::SeqCst);
                     return true;
                 }
+            }
+        }
+        false
+    }
+
+    pub fn stop_active(&self) -> bool {
+        if let Ok(active) = self.active.lock() {
+            if let Some(ref s) = *active {
+                s.stop_flag.store(true, Ordering::SeqCst);
+                return true;
             }
         }
         false

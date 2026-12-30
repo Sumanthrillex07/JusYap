@@ -518,6 +518,23 @@ fn hide_widget(app: tauri::AppHandle) {
 }
 
 #[tauri::command]
+fn set_widget_expanded(app: tauri::AppHandle, state: State<'_, AppState>, expanded: bool) {
+    let prefs = state.widget.lock().map(|w| w.clone()).unwrap_or_default();
+    let active_op = state.active_operation_id.lock().ok().and_then(|v| v.clone());
+    let preferred_hwnd = active_op.and_then(|op| {
+        state
+            .target_window_handles
+            .lock()
+            .ok()
+            .and_then(|m| m.get(&op).copied())
+    });
+    let w_handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        widget::set_widget_expanded(&w_handle, &prefs, preferred_hwnd, expanded);
+    });
+}
+
+#[tauri::command]
 fn get_active_app_context() -> Result<context::ApplicationContext, String> {
     use context::ApplicationContextProvider;
     context::native::NativeContextProvider::new()
@@ -1339,6 +1356,7 @@ pub fn run() {
             get_widget_init_state,
             show_widget,
             hide_widget,
+            set_widget_expanded,
             get_active_app_context,
             set_app_mappings,
             set_privacy_preferences,

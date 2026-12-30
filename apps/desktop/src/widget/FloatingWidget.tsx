@@ -75,11 +75,13 @@ export function FloatingWidget({
     }
   })();
 
+  const isRecording = state === "recording" || state === "recording_live";
   const showCopyAction = Boolean(state === "error" && preservedText && onCopyPreserved);
+  const showRecordingActions = Boolean(isRecording && (onStop || onCancel));
   const clampedAlpha = Math.round(Math.max(0.82, Math.min(1, transparency)) * 100);
 
   const dotColor =
-    state === "recording" || state === "recording_live"
+    isRecording
       ? "var(--jy-status-error)"
       : state === "success"
         ? "var(--jy-status-success)"
@@ -88,6 +90,8 @@ export function FloatingWidget({
           : state === "cancelled"
             ? "var(--jy-text-muted)"
             : "var(--jy-accent-dark)";
+
+  const hasLiveText = Boolean(state === "recording_live" && liveTranscript?.trim());
 
   return (
     <div className="w-full h-full p-1 bg-transparent">
@@ -106,50 +110,62 @@ export function FloatingWidget({
               : `color-mix(in srgb, var(--jy-surface) ${clampedAlpha}%, transparent)`,
           boxShadow: "0 4px 14px -4px rgba(23, 23, 23, 0.16)",
         }}
-        className="flex flex-col justify-center gap-1.5 w-full h-full rounded-[var(--jy-radius-lg)] border border-[var(--jy-border)] px-4 py-2 text-[var(--jy-text-primary)] select-none"
+        className="flex flex-col justify-center gap-1 w-full h-full overflow-hidden rounded-[var(--jy-radius-lg)] border border-[var(--jy-border)] px-3.5 py-1.5 text-[var(--jy-text-primary)] select-none"
       >
-        <div className="flex items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center justify-between gap-2 min-w-0">
+          <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
             <span
               aria-hidden="true"
               style={{ backgroundColor: dotColor }}
               className="h-2.5 w-2.5 rounded-full shrink-0"
             />
-            {state === "recording" || state === "recording_live" ? (
-              <RealWaveform
-                samples={levels}
-                style={waveformStyle}
-                animationLevel={animationLevel}
-                reducedMotion={reducedMotion}
-              />
+            {isRecording ? (
+              <div className="min-w-0 flex-1 max-w-[112px] overflow-hidden">
+                <RealWaveform
+                  samples={levels}
+                  style={waveformStyle}
+                  animationLevel={animationLevel}
+                  reducedMotion={reducedMotion}
+                />
+              </div>
             ) : null}
-            <span className="text-xs font-medium text-[var(--jy-text-primary)] truncate">
+            <span
+              className={`text-xs font-medium text-[var(--jy-text-primary)] ${
+                isRecording ? "shrink-0 tabular-nums" : "truncate"
+              }`}
+            >
               {label}
             </span>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {!showCopyAction ? (
+            {!showCopyAction && !showRecordingActions ? (
               <span className="rounded-[var(--jy-radius-pill)] border border-[var(--jy-border)] bg-[var(--jy-secondary)] px-2 py-0.5 text-[10px] font-medium capitalize text-[var(--jy-text-primary)]">
                 {writingMode}
               </span>
             ) : null}
-            {(state === "recording" || state === "recording_live") && onStop ? (
+            {isRecording && onStop ? (
               <button
                 type="button"
-                onClick={onStop}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onStop();
+                }}
                 aria-label="Stop recording"
-                className="rounded-[var(--jy-radius-pill)] bg-[var(--jy-text-primary)] text-[var(--jy-surface)] px-2.5 py-0.5 text-[10px] font-medium cursor-pointer"
+                className="rounded-[var(--jy-radius-pill)] bg-[var(--jy-text-primary)] text-[var(--jy-surface)] px-2.5 py-0.5 text-[10px] font-medium cursor-pointer hover:opacity-90"
               >
                 Stop
               </button>
             ) : null}
-            {(state === "recording" || state === "recording_live" || state === "processing") && onCancel ? (
+            {(isRecording || state === "processing") && onCancel ? (
               <button
                 type="button"
-                onClick={onCancel}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onCancel();
+                }}
                 aria-label="Cancel operation"
-                className="rounded-[var(--jy-radius-pill)] border border-[var(--jy-border)] px-2 py-0.5 text-[10px] text-[var(--jy-text-primary)] cursor-pointer"
+                className="rounded-[var(--jy-radius-pill)] border border-[var(--jy-border)] px-2 py-0.5 text-[10px] text-[var(--jy-text-primary)] cursor-pointer hover:bg-[var(--jy-secondary)]"
               >
                 Cancel
               </button>
@@ -177,8 +193,10 @@ export function FloatingWidget({
           </div>
         </div>
 
-        {state === "recording_live" && liveTranscript ? (
-          <p className="text-[11px] text-[var(--jy-text-secondary)] truncate">{liveTranscript}</p>
+        {hasLiveText ? (
+          <p className="text-[11px] leading-4 text-[var(--jy-text-secondary)] truncate w-full">
+            {liveTranscript}
+          </p>
         ) : null}
       </div>
     </div>
