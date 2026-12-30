@@ -133,8 +133,8 @@ impl TinyAsrManager {
         let mut removed = false;
         for name in [
             spec.local_filename.to_string(),
-            format!("{}.part", spec.gz_filename),
-            format!("{}.tmp", spec.local_filename),
+            target_part_name(spec.local_filename, "gz.part"),
+            target_part_name(spec.local_filename, "tmp"),
         ] {
             let p = self.models_dir.join(name);
             if p.exists() {
@@ -192,8 +192,20 @@ impl TinyAsrManager {
         fs::create_dir_all(&self.models_dir)
             .map_err(|e| format!("Could not create TinyASR models folder: {e}"))?;
 
-        let gz_part = target_path.with_extension("gz.part");
-        let tmp_out = target_path.with_extension("tmp");
+        let gz_part = self.models_dir.join(target_part_name(
+            target_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("model"),
+            "gz.part",
+        ));
+        let tmp_out = self.models_dir.join(target_part_name(
+            target_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("model"),
+            "tmp",
+        ));
         let _ = fs::remove_file(&gz_part);
         let _ = fs::remove_file(&tmp_out);
 
@@ -211,26 +223,35 @@ impl TinyAsrManager {
 
         let mut downloaded = 0u64;
         let mut last_emit = 0u64;
-        while let Some(chunk) = resp
-            .chunk()
-            .await
-            .map_err(|e| format!("Download interrupted: {e}"))?
-        {
+        while let Some(chunk) = match resp.chunk().await {
+            Ok(c) => c,
+            Err(e) => {
+                drop(out);
+                let _ = fs::remove_file(&gz_part);
+                return Err(format!("Download interrupted: {e}"));
+            }
+        } {
             if cancel_flag.load(Ordering::SeqCst) {
                 drop(out);
                 let _ = fs::remove_file(&gz_part);
                 return Err("Download cancelled.".to_string());
             }
-            out.write_all(&chunk)
-                .map_err(|e| format!("Disk write failed (check free space): {e}"))?;
+            if let Err(e) = out.write_all(&chunk) {
+                drop(out);
+                let _ = fs::remove_file(&gz_part);
+                return Err(format!("Disk write failed (check free space): {e}"));
+            }
             downloaded = downloaded.saturating_add(chunk.len() as u64);
             if downloaded.saturating_sub(last_emit) >= 262_144 || downloaded >= total {
                 last_emit = downloaded;
                 on_bytes(downloaded, total);
             }
         }
-        out.flush()
-            .map_err(|e| format!("Failed to flush download: {e}"))?;
+        if let Err(e) = out.flush() {
+            drop(out);
+            let _ = fs::remove_file(&gz_part);
+            return Err(format!("Failed to flush download: {e}"));
+        }
         drop(out);
 
         if cancel_flag.load(Ordering::SeqCst) {
@@ -240,16 +261,36 @@ impl TinyAsrManager {
 
         // Decompress `.gz.part` into `.tmp` and rename atomically so half-written files
         // can never be mistaken for an installed model.
-        let src_file = File::open(&gz_part)
-            .map_err(|e| format!("Could not open downloaded archive: {e}"))?;
+        let src_file = match File::open(&gz_part) {
+            Ok(f) => f,
+            Err(e) => {
+                let _ = fs::remove_file(&gz_part);
+                return Err(format!("Could not open downloaded archive: {e}"));
+            }
+        };
         let mut decoder = GzDecoder::new(src_file);
-        let mut dst_file = File::create(&tmp_out)
-            .map_err(|e| format!("Could not create extracted model file: {e}"))?;
-        let copied = io::copy(&mut decoder, &mut dst_file)
-            .map_err(|e| format!("Decompression failed (corrupted download): {e}"))?;
-        dst_file
-            .flush()
-            .map_err(|e| format!("Could not flush model file: {e}"))?;
+        let mut dst_file = match File::create(&tmp_out) {
+            Ok(f) => f,
+            Err(e) => {
+                let _ = fs::remove_file(&gz_part);
+                return Err(format!("Could not create extracted model file: {e}"));
+            }
+        };
+        let copied = match io::copy(&mut decoder, &mut dst_file) {
+            Ok(n) => n,
+            Err(e) => {
+                drop(dst_file);
+                let _ = fs::remove_file(&gz_part);
+                let _ = fs::remove_file(&tmp_out);
+                return Err(format!("Decompression failed (corrupted download): {e}"));
+            }
+        };
+        if let Err(e) = dst_file.flush() {
+            drop(dst_file);
+            let _ = fs::remove_file(&gz_part);
+            let _ = fs::remove_file(&tmp_out);
+            return Err(format!("Could not flush model file: {e}"));
+        }
         drop(dst_file);
         let _ = fs::remove_file(&gz_part);
 
@@ -258,8 +299,14 @@ impl TinyAsrManager {
             return Err("Decompressed model file was empty.".to_string());
         }
 
-        fs::rename(&tmp_out, target_path)
-            .map_err(|e| format!("Could not finalize model file: {e}"))?;
+        // On Windows, `fs::rename` fails if the destination file already exists.
+        if target_path.exists() {
+            let _ = fs::remove_file(target_path);
+        }
+        if let Err(e) = fs::rename(&tmp_out, target_path) {
+            let _ = fs::remove_file(&tmp_out);
+            return Err(format!("Could not finalize model file: {e}"));
+        }
         Ok(())
     }
 
@@ -368,5 +415,36 @@ impl TinyAsrManager {
         }
 
         result
+    }
+}
+
+fn target_part_name(local_filename: &str, ext: &str) -> String {
+    Path::new(local_filename)
+        .with_extension(ext)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("{local_filename}.{ext}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn temp_part_names_match_delete_and_download() {
+        assert_eq!(target_part_name("en-es-it-pt.tzf", "gz.part"), "en-es-it-pt.gz.part");
+        assert_eq!(target_part_name("en-es-it-pt.tzf", "tmp"), "en-es-it-pt.tmp");
+
+        let dir = std::env::temp_dir().join(format!("jusyap-tinyasr-del-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let mgr = TinyAsrManager::new(dir.clone());
+        fs::write(dir.join("en-es-it-pt.gz.part"), b"partial").unwrap();
+        fs::write(dir.join("en-es-it-pt.tmp"), b"tmp").unwrap();
+        assert!(mgr.delete_pack("en-es-it-pt").unwrap());
+        assert!(!dir.join("en-es-it-pt.gz.part").exists());
+        assert!(!dir.join("en-es-it-pt.tmp").exists());
+        let _ = fs::remove_dir_all(&dir);
     }
 }

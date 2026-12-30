@@ -288,8 +288,11 @@ export const desktopApi = {
   restartEngine: () => invokeCommand<SettingsSnapshot>("restart_engine"),
   listAudioDevices: () =>
     invokeCommand<{ devices: AudioDeviceInfo[] }>("list_audio_devices"),
-  setSelectedDevice: (deviceId: string | null) =>
-    invokeCommand<string | null>("set_selected_device", { deviceId }),
+  setSelectedDevice: (deviceId: string | null, deviceName?: string | null) =>
+    invokeCommand<string | null>("set_selected_device", {
+      deviceId,
+      deviceName: deviceName ?? null,
+    }),
   startRecording: () => invokeCommand<string>("start_recording"),
   stopRecording: () => invokeCommand<string>("stop_recording"),
   cancelOperation: (operationId: string) =>

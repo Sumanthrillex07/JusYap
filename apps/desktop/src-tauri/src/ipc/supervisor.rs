@@ -524,6 +524,7 @@ impl EngineSupervisor {
         };
 
         if let Some(mut child) = child_opt {
+            let pid = child.id();
             let deadline = std::time::Instant::now() + Duration::from_millis(400);
             loop {
                 match child.try_wait() {
@@ -532,6 +533,18 @@ impl EngineSupervisor {
                         thread::sleep(Duration::from_millis(25));
                     }
                     _ => {
+                        #[cfg(windows)]
+                        {
+                            use std::os::windows::process::CommandExt;
+                            // PyInstaller --onefile spawns a parent bootloader + inner Python child;
+                            // kill the whole process tree so no inner `jusyap-engine.exe` stays orphaned.
+                            let _ = Command::new("taskkill")
+                                .args(["/T", "/F", "/PID", &pid.to_string()])
+                                .creation_flags(CREATE_NO_WINDOW)
+                                .stdout(Stdio::null())
+                                .stderr(Stdio::null())
+                                .status();
+                        }
                         let _ = child.kill();
                         let _ = child.wait();
                         break;

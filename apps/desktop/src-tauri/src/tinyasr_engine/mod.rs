@@ -12,7 +12,13 @@ pub mod manager;
 use crate::storage::DictionaryEntry;
 
 fn is_word_char(c: char) -> bool {
-    c.is_alphanumeric() || c == '_'
+    // Include Indic combining marks (Devanagari, Bengali, Gurmukhi, Gujarati, Oriya,
+    // Tamil, Telugu, Kannada, Malayalam) because `char::is_alphanumeric()` returns false
+    // for vowel signs/virama (`ा`, `ि`, `ी`, `्`, etc.), which would otherwise create
+    // false word boundaries inside Hindi/Telugu words.
+    c.is_alphanumeric()
+        || c == '_'
+        || matches!(c, '\u{0900}'..='\u{0D7F}')
 }
 
 fn is_single_word_case_only(variation: &str, preferred: &str) -> bool {
@@ -178,6 +184,13 @@ mod tests {
         assert_eq!(
             apply_dictionary_rust("say disabled term", &entries, "smart"),
             "say disabled term"
+        );
+        // Indic combining marks (matras/virama) must stay part of the word, never trigger
+        // false mid-word boundary matches inside Hindi/Telugu words.
+        let indic_entries = vec![entry("का", &["क"], true)];
+        assert_eq!(
+            apply_dictionary_rust("काम करना", &indic_entries, "smart"),
+            "काम करना"
         );
     }
 }

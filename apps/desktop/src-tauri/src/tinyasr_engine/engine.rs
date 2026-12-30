@@ -153,12 +153,20 @@ impl TinyAsrEngine {
         if let Some(hint) = name_hint.map(str::trim).filter(|s| !s.is_empty()) {
             let hint_lc = hint.to_ascii_lowercase();
             if let Ok(devices) = host.input_devices() {
+                let mut substring_match: Option<cpal::Device> = None;
                 for dev in devices {
                     if let Ok(name) = dev.name() {
-                        if name.to_ascii_lowercase().contains(&hint_lc) {
+                        let name_lc = name.to_ascii_lowercase();
+                        if name_lc == hint_lc {
                             return Ok(dev);
                         }
+                        if substring_match.is_none() && name_lc.contains(&hint_lc) {
+                            substring_match = Some(dev);
+                        }
                     }
+                }
+                if let Some(dev) = substring_match {
+                    return Ok(dev);
                 }
             }
         }
@@ -449,6 +457,9 @@ impl TinyAsrEngine {
                                                 active_lang = Some(matched);
                                                 active_models = Some(m);
                                                 pending_audio.append(&mut lid_buf);
+                                                if stop_w.load(Ordering::SeqCst) {
+                                                    drop(stream_opt.take());
+                                                }
                                             }
                                             Err(err) => {
                                                 final_error = Some(err);

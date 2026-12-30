@@ -560,7 +560,8 @@ export function App() {
     setSelectedDeviceId(deviceId);
     if (!inTauri) return;
     try {
-      await desktopApi.setSelectedDevice(deviceId || null);
+      const matched = devices.find((d) => d.device_id === deviceId)?.name ?? null;
+      await desktopApi.setSelectedDevice(deviceId || null, matched);
     } catch (err) {
       setEngineError(err instanceof Error ? err.message : String(err));
     }

@@ -103,13 +103,19 @@ pub fn start_recording_op(app: &AppHandle) -> Result<String, String> {
             .filter(|s| !s.trim().is_empty());
         let app_name = ctx.as_ref().map(|c| c.app_name.clone());
 
+        let device_name_hint = state
+            .selected_device_name
+            .lock()
+            .ok()
+            .and_then(|d| d.clone());
+
         if let Err(err) = start_tinyasr_session(
             app,
             crate::tinyasr_engine::engine::TinyAsrSessionConfig {
                 operation_id: op_id.clone(),
                 spoken_language: spoken_lang,
                 writing_mode: mode.clone(),
-                device_name_hint: None,
+                device_name_hint,
                 dictionary_entries: enabled_dict,
             },
             output_lang,
@@ -395,6 +401,14 @@ pub fn start_tinyasr_session(
                 duration_ms,
                 model_id,
             } => {
+                // Always clear active slot even if Phase 1 stopped before RecordingStopped fired.
+                if let Some(s) = handle.try_state::<AppState>() {
+                    if let Ok(mut active) = s.active_operation_id.lock() {
+                        if active.as_deref() == Some(op_id.as_str()) {
+                            *active = None;
+                        }
+                    }
+                }
                 // Stage 2 (Post-STT): pure Rust boundary-safe dictionary pass (works fully offline).
                 let cleaned = apply_dictionary_rust(&transcript, &dict_entries, &writing_mode);
                 emit_ev(
@@ -411,6 +425,16 @@ pub fn start_tinyasr_session(
                 );
                 let trimmed = cleaned.trim().to_string();
                 if trimmed.is_empty() {
+                    if is_transform_op {
+                        let t_handle = handle.clone();
+                        std::thread::spawn(move || {
+                            let _ = crate::transform::run_transform_ai(&t_handle, String::new());
+                        });
+                    } else if let Some(s) = handle.try_state::<AppState>() {
+                        if let Ok(mut targets) = s.target_window_handles.lock() {
+                            targets.remove(&op_id);
+                        }
+                    }
                     return;
                 }
                 if is_transform_op {

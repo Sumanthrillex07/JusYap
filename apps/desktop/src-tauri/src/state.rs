@@ -75,6 +75,7 @@ pub struct AppState {
     pub minimize_to_tray: Mutex<bool>,
     pub insertion_behavior: Mutex<InsertionBehavior>,
     pub selected_device_id: Mutex<Option<String>>,
+    pub selected_device_name: Mutex<Option<String>>,
     pub spoken_language: Mutex<String>,
     pub output_language: Mutex<String>,
     pub transcription_provider: Mutex<String>,
@@ -113,6 +114,7 @@ impl AppState {
             minimize_to_tray: Mutex::new(true),
             insertion_behavior: Mutex::new(InsertionBehavior::AutoInsert),
             selected_device_id: Mutex::new(None),
+            selected_device_name: Mutex::new(None),
             spoken_language: Mutex::new("auto".to_string()),
             output_language: Mutex::new("auto".to_string()),
             transcription_provider: Mutex::new(
@@ -211,6 +213,11 @@ impl AppState {
         }
         if let Some(v) = load::<Option<String>>(store, "selected_device_id") {
             if let Ok(mut g) = self.selected_device_id.lock() {
+                *g = v.filter(|s| !s.trim().is_empty());
+            }
+        }
+        if let Some(v) = load::<Option<String>>(store, "selected_device_name") {
+            if let Ok(mut g) = self.selected_device_name.lock() {
                 *g = v.filter(|s| !s.trim().is_empty());
             }
         }
@@ -420,6 +427,7 @@ mod tests {
         store.set_setting("minimize_to_tray", &false, 1000).unwrap();
         store.set_setting("insertion_behavior", &InsertionBehavior::ClipboardOnly, 1000).unwrap();
         store.set_setting("selected_device_id", &Some("2".to_string()), 1000).unwrap();
+        store.set_setting("selected_device_name", &Some("USB Studio Mic".to_string()), 1000).unwrap();
         store.set_setting("spoken_language", &"hi", 1000).unwrap();
         store.set_setting("output_language", &"en", 1000).unwrap();
         store.set_setting("transcription_provider", &"whisper_cpp", 1000).unwrap();
@@ -442,6 +450,10 @@ mod tests {
         assert!(!snap.minimize_to_tray);
         assert_eq!(snap.insertion_behavior, InsertionBehavior::ClipboardOnly);
         assert_eq!(snap.selected_device_id.as_deref(), Some("2"));
+        assert_eq!(
+            second.selected_device_name.lock().unwrap().as_deref(),
+            Some("USB Studio Mic")
+        );
         assert_eq!(snap.spoken_language, "hi");
         assert_eq!(snap.output_language, "en");
         assert_eq!(snap.transcription_provider, "whisper_cpp");

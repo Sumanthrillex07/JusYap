@@ -341,13 +341,18 @@ pub fn start_instruction_recording(app: &AppHandle) -> Result<String, String> {
     });
 
     if stt_provider == "tinyasr" {
+        let device_name_hint = state
+            .selected_device_name
+            .lock()
+            .ok()
+            .and_then(|d| d.clone());
         if let Err(err) = crate::shortcuts::start_tinyasr_session(
             app,
             crate::tinyasr_engine::engine::TinyAsrSessionConfig {
                 operation_id: op_id.clone(),
                 spoken_language: spoken_lang,
                 writing_mode: "standard".to_string(),
-                device_name_hint: None,
+                device_name_hint,
                 dictionary_entries: enabled_dict,
             },
             output_lang,

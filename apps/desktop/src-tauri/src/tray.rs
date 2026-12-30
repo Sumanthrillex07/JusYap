@@ -85,6 +85,21 @@ impl TrayHandles {
 
 pub fn show_main_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
+        #[cfg(target_os = "windows")]
+        if let Ok(hwnd_wrap) = window.hwnd() {
+            use windows_sys::Win32::UI::WindowsAndMessaging::{
+                IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
+            };
+            let hwnd = hwnd_wrap.0 as windows_sys::Win32::Foundation::HWND;
+            unsafe {
+                if IsIconic(hwnd) != 0 {
+                    ShowWindow(hwnd, SW_RESTORE);
+                } else {
+                    ShowWindow(hwnd, SW_SHOW);
+                }
+                SetForegroundWindow(hwnd);
+            }
+        }
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();
@@ -202,7 +217,25 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<TrayHandles> {
                     let _ = app_clone.emit("engine://state", state.supervisor.status());
                 });
             } else if id == "quit" {
-                app.exit(0);
+                let log_enabled = app
+                    .try_state::<AppState>()
+                    .and_then(|s| s.diagnostic_logging.lock().ok().map(|v| *v))
+                    .unwrap_or(true);
+                crate::logging::write_log(log_enabled, "app", "Quit requested from system tray");
+                if let Some(win) = app.get_webview_window("main") {
+                    #[cfg(target_os = "windows")]
+                    if let Ok(hwnd_wrap) = win.hwnd() {
+                        use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
+                        unsafe {
+                            ShowWindow(hwnd_wrap.0 as windows_sys::Win32::Foundation::HWND, SW_HIDE);
+                        }
+                    }
+                    let _ = win.hide();
+                }
+                let exit_app = app.clone();
+                std::thread::spawn(move || {
+                    exit_app.exit(0);
+                });
             } else if let Some(mode) = id.strip_prefix("mode:") {
                 let state = app.state::<AppState>();
                 if crate::state::is_valid_writing_mode(mode) {

@@ -86,11 +86,20 @@ async fn list_audio_devices(app: tauri::AppHandle) -> Result<BTreeMap<String, se
 }
 
 #[tauri::command]
-fn set_selected_device(state: State<'_, AppState>, device_id: Option<String>) -> Option<String> {
+fn set_selected_device(
+    state: State<'_, AppState>,
+    device_id: Option<String>,
+    device_name: Option<String>,
+) -> Option<String> {
+    let clean_name = device_name.filter(|s| !s.trim().is_empty());
     if let Ok(mut guard) = state.selected_device_id.lock() {
         *guard = device_id.clone();
     }
+    if let Ok(mut guard) = state.selected_device_name.lock() {
+        *guard = clean_name.clone();
+    }
     state.persist_setting("selected_device_id", &device_id);
+    state.persist_setting("selected_device_name", &clean_name);
     device_id
 }
 
@@ -1241,17 +1250,47 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == "main" {
-                    let minimize = window
-                        .app_handle()
+                    let app = window.app_handle().clone();
+                    let (minimize, log_enabled) = app
                         .try_state::<AppState>()
-                        .and_then(|s| s.minimize_to_tray.lock().ok().map(|v| *v))
-                        .unwrap_or(true);
+                        .map(|s| {
+                            let min = s.minimize_to_tray.lock().ok().map(|v| *v).unwrap_or(true);
+                            let log = s.diagnostic_logging.lock().ok().map(|v| *v).unwrap_or(true);
+                            (min, log)
+                        })
+                        .unwrap_or((true, true));
+
+                    // Always prevent raw re-entrant WM_CLOSE destruction and handle hide/exit
+                    // cleanly on the next event-loop turn so WebView2 never stalls mid-handler.
+                    api.prevent_close();
+
+                    #[cfg(target_os = "windows")]
+                    if let Ok(hwnd_wrap) = window.hwnd() {
+                        use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
+                        unsafe {
+                            ShowWindow(hwnd_wrap.0 as windows_sys::Win32::Foundation::HWND, SW_HIDE);
+                        }
+                    }
+
+                    logging::write_log(
+                        log_enabled,
+                        "window",
+                        &format!("CloseRequested label=main minimize_to_tray={minimize}"),
+                    );
+
                     if minimize {
-                        api.prevent_close();
-                        let _ = window.hide();
+                        let win_clone = window.clone();
+                        let _ = app.run_on_main_thread(move || {
+                            if let Err(err) = win_clone.hide() {
+                                eprintln!("[window] hide() failed on close: {err}");
+                            }
+                        });
                     } else {
                         // Hidden `widget`/`transform` windows would otherwise keep the app alive.
-                        window.app_handle().exit(0);
+                        let exit_app = app.clone();
+                        std::thread::spawn(move || {
+                            exit_app.exit(0);
+                        });
                     }
                 }
             }
