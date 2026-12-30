@@ -157,7 +157,7 @@ export const FEATURES: ReadonlyArray<{
   },
   {
     title: "Select & transform",
-    badge: "New · Ctrl+Alt+T",
+    badge: "Ctrl+Alt+T",
     description:
       "Highlight text you’ve already written, speak how you want it changed, review the rewrite, and swap it in one click.",
   },
@@ -178,10 +178,17 @@ export const FEATURES: ReadonlyArray<{
       "Forgot to click a text box? Your last 10 transcripts stay right on your device, ready to paste with one shortcut.",
   },
   {
+    title: "Local or cloud, your call",
+    badge: "TinyASR · Cloud BYOK",
+    description:
+      "Run offline with TinyASR (by Telegram) or whisper.cpp, or use your own Groq or OpenAI key. Never switches behind your back.",
+    span: "sm:col-span-2 lg:col-span-1",
+  },
+  {
     title: "Your voice stays yours",
     description:
       "Audio lives in memory only and is never saved to disk. Transformed text is never logged to history. No mandatory account, no subscription, and you control your own AI key.",
-    span: "sm:col-span-2 lg:col-span-3",
+    span: "sm:col-span-2 lg:col-span-2",
   },
 ];
 
@@ -223,6 +230,41 @@ export const USE_CASES: ReadonlyArray<{
   },
 ];
 
+export const ENGINE_OPTIONS: ReadonlyArray<{
+  badge: string;
+  name: string;
+  origin: string;
+  description: string;
+  detail: string;
+  highlight?: boolean;
+}> = [
+  {
+    badge: "Local · Live",
+    name: "TinyASR",
+    origin: "Released by Telegram",
+    description:
+      "Fast, lightweight speech-to-text that runs directly on your computer — with live words appearing as you speak and zero API key required.",
+    detail: "On-demand ~30–37 MB packs (English, Hindi, Telugu & more) · single language per recording",
+    highlight: true,
+  },
+  {
+    badge: "Local · Offline",
+    name: "whisper.cpp",
+    origin: "Offline Whisper models",
+    description:
+      "Download optional Whisper models inside JusYap when you want fully offline transcription with strong multilingual and mixed-language support.",
+    detail: "Tiny to Large v3 Turbo · downloaded only when you choose",
+  },
+  {
+    badge: "Cloud · BYOK",
+    name: "Groq & OpenAI",
+    origin: "Bring your own key",
+    description:
+      "Prefer ultra-fast cloud accuracy? Plug in your own key anytime. Keys stay locked safely in Windows Credential Manager.",
+    detail: "No silent fallback · internet required only when you pick cloud",
+  },
+];
+
 export const FAQS: ReadonlyArray<{ q: string; a: string }> = [
   {
     q: "What exactly is JusYap?",
@@ -245,6 +287,10 @@ export const FAQS: ReadonlyArray<{ q: string; a: string }> = [
     a: "Yes. Select any text in your app, press Ctrl + Alt + T, and speak an instruction — like making it shorter, friendlier, or turning it into bullet points. You always review the result before clicking Replace, and transformed text is never saved to history.",
   },
   {
+    q: "Can I use JusYap offline without an API key?",
+    a: "Yes. Choose TinyASR — the lightweight, live-streaming speech model released by Telegram — and download only the language pack you need (~30–37 MB for English, Hindi, Telugu, and more). You can also download optional whisper.cpp offline models inside the app. Local transcription needs no API key and never leaves your device; cloud options like Groq and OpenAI still require internet.",
+  },
+  {
     q: "Is my voice data stored?",
     a: "No. Your microphone audio is processed strictly in memory and is never permanently saved to disk. Optional typing history is turned off by default, and no account is required.",
   },
@@ -254,6 +300,6 @@ export const FAQS: ReadonlyArray<{ q: string; a: string }> = [
   },
   {
     q: "Is it really free? How do I get started?",
-    a: "Yes — JusYap is free with no subscription. Download the installer, add your own Groq or OpenAI key right inside the app (stored safely on your device), press your shortcut, and start yapping.",
+    a: "Yes — JusYap is free with no subscription. Download the installer, pick offline transcription (TinyASR by Telegram or whisper.cpp) or add your own Groq or OpenAI key inside the app (stored safely on your device), press your shortcut, and start yapping.",
   },
 ];

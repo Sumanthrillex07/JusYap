@@ -14,7 +14,7 @@ import { Waveform } from "./components/Waveform";
 import { InteractiveDemo } from "./components/InteractiveDemo";
 import { TransformShowcase } from "./components/TransformShowcase";
 import { FaqAccordion } from "./components/FaqAccordion";
-import { FEATURES, LINKS, USE_CASES } from "./data/content";
+import { ENGINE_OPTIONS, FEATURES, LINKS, USE_CASES } from "./data/content";
 
 const NAV_LINKS = [
   { href: "#product", label: "Product" },
@@ -148,7 +148,7 @@ export function App() {
                       className="inline-flex items-center gap-1.5 rounded-full bg-[#D9CCFF]/55 border border-[#A78BFA]/45 px-3.5 py-1 text-[11px] font-semibold text-[#171717] hover:bg-[#D9CCFF] transition-colors"
                     >
                       <Sparkles className="h-3 w-3 shrink-0 text-[#7C5CE6]" />
-                      New: Select &amp; transform with voice
+                      Select &amp; transform with voice
                       <span aria-hidden="true">→</span>
                     </a>
                   </div>
@@ -374,7 +374,7 @@ export function App() {
                 <div className="space-y-3 max-w-2xl min-w-0">
                   <p className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[#7C5CE6]">
                     <Sparkles className="h-3.5 w-3.5 shrink-0" />
-                    New · Voice Transform
+                    Voice Transform
                   </p>
                   <h2 className="font-display text-3xl sm:text-5xl font-bold tracking-[-0.04em] leading-[1.02]">
                     Already wrote it?
@@ -408,6 +408,84 @@ export function App() {
               <motion.div {...reveal}>
                 <TransformShowcase />
               </motion.div>
+            </div>
+          </section>
+
+          {/* SECTION 5C: Local & Cloud Models (featuring TinyASR by Telegram) */}
+          <section id="models" className="border-t border-[#E4E1D7] bg-[#F8F7F2]">
+            <div className="mx-auto max-w-6xl px-5 sm:px-6 py-20 md:py-28 space-y-10 sm:space-y-12">
+              <motion.div
+                {...reveal}
+                className="flex flex-col lg:flex-row lg:items-end justify-between gap-6"
+              >
+                <div className="space-y-2 max-w-2xl">
+                  <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#7C5CE6]">
+                    On-device &amp; Cloud
+                  </p>
+                  <h2 className="font-display text-3xl sm:text-5xl font-bold tracking-[-0.04em]">
+                    Your voice. Your choice of engine.
+                  </h2>
+                </div>
+                <p className="text-sm text-[#666660] max-w-sm">
+                  Go completely offline with zero API keys, or bring your own cloud key — JusYap never switches behind your back.
+                </p>
+              </motion.div>
+
+              <div className="grid gap-5 md:grid-cols-3">
+                {ENGINE_OPTIONS.map((engine) => (
+                  <motion.article
+                    key={engine.name}
+                    {...reveal}
+                    className={`min-w-0 rounded-[24px] border p-6 sm:p-7 flex flex-col justify-between gap-7 transition-colors ${
+                      engine.highlight
+                        ? "border-[#A78BFA] bg-[#171717] text-[#F8F7F2]"
+                        : "border-[#E4E1D7] bg-[#FFFFFF] text-[#171717] hover:border-[#A78BFA]"
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span
+                        className={`rounded-full px-3 py-1 text-[11px] font-semibold tracking-[0.06em] uppercase ${
+                          engine.highlight
+                            ? "bg-[#A78BFA]/20 text-[#D9CCFF]"
+                            : "bg-[#D9CCFF]/55 text-[#171717]"
+                        }`}
+                      >
+                        {engine.badge}
+                      </span>
+                      <span
+                        className={`text-xs font-medium ${
+                          engine.highlight ? "text-[#D9CCFF]/85" : "text-[#858585]"
+                        }`}
+                      >
+                        {engine.origin}
+                      </span>
+                    </div>
+
+                    <div className="space-y-3">
+                      <h3 className="font-display text-2xl sm:text-[28px] font-bold tracking-[-0.03em]">
+                        {engine.name}
+                      </h3>
+                      <p
+                        className={`text-sm leading-relaxed ${
+                          engine.highlight ? "text-[#D9D6CE]" : "text-[#666660]"
+                        }`}
+                      >
+                        {engine.description}
+                      </p>
+                    </div>
+
+                    <p
+                      className={`pt-4 border-t text-xs leading-relaxed ${
+                        engine.highlight
+                          ? "border-[#2E2E2E] text-[#A8A59E]"
+                          : "border-[#EFECE4] text-[#858585]"
+                      }`}
+                    >
+                      {engine.detail}
+                    </p>
+                  </motion.article>
+                ))}
+              </div>
             </div>
           </section>
 
@@ -581,6 +659,7 @@ export function App() {
                   <li><a href="#how-it-works" className="hover:text-[#171717]">How it works</a></li>
                   <li><a href="#product" className="hover:text-[#171717]">Try preview</a></li>
                   <li><a href="#transform" className="hover:text-[#171717]">Voice Transform</a></li>
+                  <li><a href="#models" className="hover:text-[#171717]">Local &amp; Cloud</a></li>
                   <li><a href="#features" className="hover:text-[#171717]">Features</a></li>
                   <li><a href="#faq" className="hover:text-[#171717]">FAQ</a></li>
                 </ul>
