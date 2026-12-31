@@ -7,7 +7,6 @@ Public editorial marketing website for **JusYap**, deployed automatically on Ver
 - React 19, TypeScript, Vite 6
 - Tailwind CSS v4
 - Framer Motion & Lucide icons
-- Palette: Ivory (`#F8F7F2`), Ink (`#171717`), Electric Lavender (`#A78BFA`), Deep Violet (`#7C5CE6`), Soft Violet (`#D9CCFF`)
 
 ## Commands
 

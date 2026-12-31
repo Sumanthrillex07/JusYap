@@ -56,8 +56,8 @@ Standalone installers — **no Python installation required.**
 
 ## Highlights
 
-- **Editorial Ivory & Soft Violet UI** — matches [jusyap.vercel.app](https://jusyap.vercel.app) (`#F8F7F2`, `#171717`, `#A78BFA`, `#7C5CE6`, `#D9CCFF`) with a complementary obsidian-violet **Dark mode** and **System** preference.
-- **Borderless, non-focus-stealing floating pill** — frameless always-on-top widget with 10 distinct states, real RMS microphone waveform, active-monitor positioning (`MonitorFromWindow`), `WS_EX_NOACTIVATE` (clicking Stop/Cancel never steals focus), zero Windows 11 ghost DWM borders, and automatic native hiding.
+- **Light, Dark & System themes** — clean, minimal interface built to stay out of your way.
+- **Borderless floating dictation pill** — always-on-top widget with live microphone waveform, multi-monitor positioning, non-focus-stealing controls, and auto-expanding streaming captions.
 - **High-accuracy, low-latency speech pipeline:**
   - Exact anti-aliased **3:1 decimation (`48 kHz → 16 kHz`)** for crisp speech on Windows WASAPI mics
   - DC-offset removal and gentle **quiet-mic normalization** without clipping or boosting silence
@@ -66,7 +66,7 @@ Standalone installers — **no Python installation required.**
   - Dead-air **Whisper hallucination filter** & repetition-loop suppression
   - Defaults to **Groq Whisper** (`whisper-large-v3` for multilingual/auto-detect, `whisper-large-v3-turbo` for English) with `temperature=0`, UTF-8 support (Hindi, Telugu, English, emojis, code-switching), and proper `/audio/translations` model routing (`whisper-1` / `whisper-large-v3`).
 - **6 AI enhancement providers (BYOK)** — **Groq** (`openai/gpt-oss-20b` default w/ dynamic model discovery) → **OpenAI** → **Google Gemini** → **Anthropic Claude** → **Ollama (Local)** → **OpenAI-Compatible**, running at `temperature=0.0` with XML/preamble/quote cleanup and a runaway-rewrite guard.
-- **5 safety-hardened writing modes** — `Standard`, `Smart`, `Professional`, `Developer` *(preserves code identifiers, paths, flags, and APIs)*, and `Casual`.
+- **5 writing modes** — `Standard`, `Smart`, `Professional`, `Developer` *(preserves code identifiers, paths, flags, and APIs)*, and `Casual`.
 - **Context-aware app mapping** — detects your foreground app and browser window title (`WhatsApp` → Casual, `Gmail` → Professional, `VS Code` → Developer, `Slack` → Casual, `Notion` → Smart, `Notepad` → Standard); fully editable.
 - **Resilient cursor pasting** — per-operation saved target `HWND` restoration (`SW_RESTORE` + `BringWindowToTop` + `SetForegroundWindow`), UIPI elevation detection, modifier-release waiting with `Alt`/`Win` mask, scan-code `Ctrl+V` synthesis, `1.5s–2.2s` sequence-guarded clipboard restore, and honest `Copied · press Ctrl+V` / `Copied (Admin app) · Ctrl+V` fallback feedback.
 - **Recent Transcripts (Last 10) + System Tray** — last 10 final transcripts persisted locally in SQLite across restarts (saved *before* insertion so nothing is ever lost), accessible from the **Recent** tab (**Copy / Paste / Delete / Paste Latest / Clear All**), the tray **Recent Transcripts** submenu, and **`Ctrl+Alt+V`**.
@@ -102,7 +102,7 @@ flowchart LR
     WEB["Marketing Site (apps/web · Vercel)"]
     UI["Desktop UI & Floating Widget (React 19 + TS + Tailwind v4)"] <-->|Tauri commands & events| RS["Rust Shell (Tauri 2)"]
     RS <-->|NDJSON over stdin/stdout| PY["Bundled Python Sidecar"]
-    RS --> OS["Global Shortcuts · Tray · Keychain/Credential Manager · Active App · Win32 Insertion · SQLite"]
+    RS --> OS["Global Shortcuts · Tray · Credential Manager · Active App · Text Insertion · SQLite · TinyASR (Local)"]
     PY --> AUD["In-Memory Audio (WASAPI / CoreAudio · Anti-Aliased 48k→16k)"]
     PY --> STT["Transcription (Groq Whisper · OpenAI · Faster-Whisper · whisper.cpp)"]
     PY --> LLM["AI Enhancement (Groq · OpenAI · Gemini · Anthropic · Ollama · Compatible)"]
