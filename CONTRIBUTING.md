@@ -15,7 +15,7 @@ Thank you for your interest in contributing to JusYap.
 
 1. Fork or branch from `main` using a descriptive branch name.
 2. Keep pull requests focused and include tests for behavior changes.
-3. Update documentation in `docs/` when architecture, IPC, or provider interfaces change.
+3. Update relevant READMEs or inline comments when architecture, IPC, or provider interfaces change.
 
 ## License
 

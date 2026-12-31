@@ -21,4 +21,4 @@ python -m pytest -v
 
 Build the standalone sidecar binary with `scripts/build_sidecar.ps1` (Windows x64). macOS and Linux support are planned for a future release.
 
-See the root [README](../../README.md) and [IPC Protocol Specification](../../docs/IPC_PROTOCOL.md).
+See the root [README](../../README.md) and `shared/schemas/`.

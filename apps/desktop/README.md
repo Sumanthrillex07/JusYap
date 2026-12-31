@@ -24,4 +24,4 @@ To build standalone installers (after running `scripts/build_sidecar.ps1` / `.sh
 npm run tauri build -- --config src-tauri/tauri.bundle.conf.json
 ```
 
-See the root [README](../../README.md) and [Development Guide](../../docs/DEVELOPMENT.md).
+See the root [README](../../README.md).

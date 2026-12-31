@@ -7,7 +7,7 @@
 A free, open-source, voice-first AI desktop app for **Windows x64** *(macOS and Linux coming in a future release)*.  
 Press a shortcut, speak naturally in any language, and watch clean, ready-to-send text appear right at your cursor — **no accounts, no subscriptions, and zero permanent audio storage.**
 
-[**Website**](https://jusyap.vercel.app) · [**Download v1.0.0**](https://github.com/Sumanthrillex07/JusYap/releases/tag/v1.0.0) · [**All Releases**](https://github.com/Sumanthrillex07/JusYap/releases) · [**Documentation**](docs/ARCHITECTURE.md)
+[**Website**](https://jusyap.vercel.app) · [**Download v1.0.0**](https://github.com/Sumanthrillex07/JusYap/releases/tag/v1.0.0) · [**All Releases**](https://github.com/Sumanthrillex07/JusYap/releases)
 
 [![CI](https://github.com/Sumanthrillex07/JusYap/actions/workflows/ci.yml/badge.svg)](https://github.com/Sumanthrillex07/JusYap/actions/workflows/ci.yml)
 [![Release Build](https://github.com/Sumanthrillex07/JusYap/actions/workflows/release.yml/badge.svg)](https://github.com/Sumanthrillex07/JusYap/actions/workflows/release.yml)
@@ -118,7 +118,6 @@ JusYap/
 ├── services/
 │   └── ai-engine/                # Python audio, STT, LLM enhancement, stdio NDJSON server (see services/ai-engine/README.md)
 ├── shared/                       # JSON Schema Draft 2020-12 IPC specs, TS contracts, design tokens
-├── docs/                         # Architecture, IPC, providers, security, build, testing
 ├── scripts/                      # Sidecar builders (PowerShell & bash), schema validator, env check
 └── .github/workflows/            # CI & Release Build workflows
 ```
@@ -153,24 +152,6 @@ cd apps/desktop && npm run tauri dev
 pwsh scripts/build_sidecar.ps1
 cd apps/desktop && npm run tauri build -- --config src-tauri/tauri.bundle.conf.json
 ```
-
-See [Development Guide](docs/DEVELOPMENT.md) and [Build & Release](docs/BUILD_AND_RELEASE.md) for details.
-
----
-
-## Documentation
-
-| Doc | Contents |
-|---|---|
-| [Architecture](docs/ARCHITECTURE.md) | Monorepo layout, process boundaries, lifecycle |
-| [Development Guide](docs/DEVELOPMENT.md) | Local setup & build guide |
-| [IPC Protocol](docs/IPC_PROTOCOL.md) | NDJSON `stdin`/`stdout` message schemas (`v1.0.0`) |
-| [Audio Engine](docs/AUDIO_ENGINE.md) | Capture, resampling, silence trimming, limits |
-| [Transcription Providers](docs/TRANSCRIPTION_PROVIDERS.md) | Cloud & local STT setup and extension guide |
-| [AI Providers](docs/AI_PROVIDERS.md) | 6 enhancement providers, modes, safety rules |
-| [Security & Privacy](docs/SECURITY_AND_PRIVACY.md) | Threat model, key storage, retention invariants |
-| [Build & Release](docs/BUILD_AND_RELEASE.md) | Packaging, signing, notarization, channels |
-| [Testing](docs/TESTING.md) | Unit, integration, E2E, and real-device checklist |
 
 ---
 
