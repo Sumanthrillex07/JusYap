@@ -111,19 +111,19 @@ const PROVIDER_FALLBACK_OPTIONS: ReadonlyArray<{
     id: "whisper_cpp",
     label: "whisper.cpp (Local)",
     kind: "local",
-    privacy: "Runs on device via local whisper-cli binary.",
+    privacy: "Runs offline on your device. No API key required.",
   },
   {
     id: "openai_whisper",
     label: "OpenAI Transcription (Cloud)",
     kind: "cloud",
-    privacy: "Audio is sent to OpenAI only when explicitly selected (BYOK).",
+    privacy: "Audio is sent to OpenAI only when selected.",
   },
   {
     id: "groq_whisper",
     label: "Groq Whisper (Cloud)",
     kind: "cloud",
-    privacy: "Audio is sent to Groq only when explicitly selected (BYOK).",
+    privacy: "Audio is sent to Groq only when selected.",
   },
 ];
 
@@ -134,10 +134,10 @@ const AI_PROVIDERS_UI: ReadonlyArray<{
   requiresKey: boolean;
   privacy: string;
 }> = [
-  { id: "groq", label: "Groq", recommendedModel: "openai/gpt-oss-20b", requiresKey: true, privacy: "Transcript sent to Groq (BYOK)." },
-  { id: "openai", label: "OpenAI", recommendedModel: "gpt-4o-mini", requiresKey: true, privacy: "Transcript sent to OpenAI (BYOK)." },
-  { id: "gemini", label: "Google Gemini", recommendedModel: "gemini-2.5-flash", requiresKey: true, privacy: "Transcript sent to Google Gemini (BYOK)." },
-  { id: "anthropic", label: "Anthropic Claude", recommendedModel: "claude-3-5-haiku-latest", requiresKey: true, privacy: "Transcript sent to Anthropic (BYOK)." },
+  { id: "groq", label: "Groq", recommendedModel: "openai/gpt-oss-20b", requiresKey: true, privacy: "Transcript sent to Groq using your API key." },
+  { id: "openai", label: "OpenAI", recommendedModel: "gpt-4o-mini", requiresKey: true, privacy: "Transcript sent to OpenAI using your API key." },
+  { id: "gemini", label: "Google Gemini", recommendedModel: "gemini-2.5-flash", requiresKey: true, privacy: "Transcript sent to Google Gemini using your API key." },
+  { id: "anthropic", label: "Anthropic Claude", recommendedModel: "claude-3-5-haiku-latest", requiresKey: true, privacy: "Transcript sent to Anthropic using your API key." },
   { id: "ollama", label: "Ollama (Local)", recommendedModel: "llama3.2", requiresKey: false, privacy: "Runs locally at 127.0.0.1:11434." },
   { id: "openai_compatible", label: "OpenAI-Compatible", recommendedModel: "default", requiresKey: true, privacy: "Sent to your custom endpoint." },
 ];
@@ -580,7 +580,7 @@ export function App() {
   const handleSaveShortcut = async () => {
     setShortcutMessage(null);
     if (!inTauri) {
-      setShortcutMessage("Shortcut changes apply inside the Tauri desktop app.");
+      setShortcutMessage("Shortcut changes apply inside the desktop app.");
       return;
     }
     try {
@@ -597,7 +597,7 @@ export function App() {
   const handleSavePasteLastShortcut = async () => {
     setPasteLastMessage(null);
     if (!inTauri) {
-      setPasteLastMessage("Shortcut changes apply inside the Tauri desktop app.");
+      setPasteLastMessage("Shortcut changes apply inside the desktop app.");
       return;
     }
     try {
@@ -612,7 +612,7 @@ export function App() {
   const handleSaveTransformShortcut = async () => {
     setTransformShortcutMessage(null);
     if (!inTauri) {
-      setTransformShortcutMessage("Shortcut changes apply inside the Tauri desktop app.");
+      setTransformShortcutMessage("Shortcut changes apply inside the desktop app.");
       return;
     }
     try {
@@ -641,7 +641,7 @@ export function App() {
   const handlePasteRecent = async (text: string) => {
     setRecentMessage(null);
     if (!inTauri) {
-      setRecentMessage("Paste applies inside the Tauri desktop app.");
+      setRecentMessage("Paste applies inside the desktop app.");
       return;
     }
     try {
@@ -1183,7 +1183,7 @@ export function App() {
                     </>
                   ) : (
                     <p className="text-xs text-[var(--jy-text-muted)]">
-                      Open inside Tauri desktop app to capture real microphone audio.
+                      Open inside the desktop app to capture real microphone audio.
                     </p>
                   )}
                 </div>
@@ -1241,7 +1241,7 @@ export function App() {
                 <div>
                   <h2 className="text-sm font-semibold">Recent Transcripts (Last 10)</h2>
                   <p className="text-xs text-[var(--jy-text-secondary)]">
-                    Saved locally in SQLite across restarts — audio and API keys are never stored.
+                    Saved locally on your device across restarts — audio and API keys are never stored.
                     Press <code className="font-code">{pasteLastAccel}</code> anywhere to paste the latest one.
                   </p>
                 </div>
@@ -1911,7 +1911,7 @@ export function App() {
                   </ul>
                 ) : (
                   <p className="text-xs text-[var(--jy-text-muted)]">
-                    Launch inside Tauri desktop app to inspect hardware RAM, free disk space, and download local models with consent.
+                    Launch inside the desktop app to view available disk space and download local models.
                   </p>
                 )}
 
@@ -2458,7 +2458,7 @@ export function App() {
                       </dd>
                     </div>
                     <div className="rounded-[var(--jy-radius-sm)] bg-[var(--jy-bg)] p-3 border border-[var(--jy-border-subtle)]">
-                      <dt className="text-[var(--jy-text-muted)]">IPC Protocol</dt>
+                      <dt className="text-[var(--jy-text-muted)]">Engine Version</dt>
                       <dd className="font-code mt-0.5">
                         v{appInfo?.ipc_protocol_version ?? IPC_PROTOCOL_VERSION}
                       </dd>
@@ -2508,7 +2508,7 @@ export function App() {
                 <div>
                   <h2 className="text-sm font-semibold">Local Transcription History</h2>
                   <p className="text-xs text-[var(--jy-text-secondary)]">
-                    Full history is disabled by default. Stored locally in SQLite only — audio and
+                    Full history is disabled by default. Stored locally on your device only — audio and
                     API keys are never saved. Your last 10 transcripts are available separately in
                     the <strong>Recent</strong> tab. Relevant enabled{" "}
                     <strong>Personal Dictionary</strong> entries may be sent when using cloud

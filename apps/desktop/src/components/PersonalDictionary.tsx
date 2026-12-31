@@ -409,7 +409,7 @@ export function PersonalDictionary() {
         </dl>
 
         <p className="text-[11px] text-[var(--jy-text-muted)]">
-          Stored locally in SQLite. Relevant enabled entries may be included in requests to your
+          Stored locally on your device. Relevant enabled entries may be included in requests to your
           chosen cloud transcription or AI enhancement provider.
         </p>
 

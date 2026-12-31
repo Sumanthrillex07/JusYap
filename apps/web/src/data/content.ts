@@ -179,7 +179,7 @@ export const FEATURES: ReadonlyArray<{
   },
   {
     title: "Local or cloud, your call",
-    badge: "TinyASR · Cloud BYOK",
+    badge: "TinyASR · Cloud",
     description:
       "Run offline with TinyASR (by Telegram) or whisper.cpp, or use your own Groq or OpenAI key. Never switches behind your back.",
     span: "sm:col-span-2 lg:col-span-1",
@@ -256,7 +256,7 @@ export const ENGINE_OPTIONS: ReadonlyArray<{
     detail: "Tiny to Large v3 Turbo · downloaded only when you choose",
   },
   {
-    badge: "Cloud · BYOK",
+    badge: "Cloud · Your Key",
     name: "Groq & OpenAI",
     origin: "Bring your own key",
     description:

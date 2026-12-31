@@ -34,7 +34,7 @@ Standalone installers — **no Python installation required.**
 ## Quick Start
 
 1. **Install & launch JusYap.**
-2. **Add your API key (BYOK):** Open **AI Models**, paste a **Groq** *(default — ultra-fast)* or **OpenAI** API key, and click **Save**.
+2. **Add your API key:** Open **AI Models**, paste a **Groq** *(default — ultra-fast)* or **OpenAI** API key, and click **Save**.
    - Keys are stored strictly in **Windows Credential Manager**.
    - *Prefer offline transcription?* Switch **Transcription** to **TinyASR (Local)** or **whisper.cpp (Local)** (local models are only downloaded with your explicit consent).
 3. **Choose your shortcuts** in **Shortcuts** *(both support conflict detection & one-click presets)*:
@@ -61,8 +61,8 @@ Standalone installers — **no Python installation required.**
 - **Local or cloud transcription:**
   - **TinyASR (Local)** — lightweight, live-streaming speech-to-text by Telegram with no API key required (~30–37 MB on-demand packs for English, Hindi, Telugu & more)
   - **`whisper.cpp` (Local)** — optional offline Whisper models downloaded only with your consent
-  - **Groq Whisper & OpenAI (Cloud BYOK)** — ultra-fast cloud accuracy with multilingual & code-switching support
-- **6 AI writing providers (BYOK)** — **Groq**, **OpenAI**, **Google Gemini**, **Anthropic Claude**, **Ollama (Local)**, and **OpenAI-Compatible**.
+  - **Groq Whisper & OpenAI (Cloud)** — ultra-fast cloud accuracy with multilingual & code-switching support
+- **6 AI writing providers** — **Groq**, **OpenAI**, **Google Gemini**, **Anthropic Claude**, **Ollama (Local)**, and **OpenAI-Compatible**.
 - **5 writing modes** — `Standard`, `Smart`, `Professional`, `Developer`, and `Casual`.
 - **Context-aware app mapping** — automatically picks the right tone per app (`WhatsApp` → Casual, `Gmail` → Professional, `VS Code` → Developer, `Slack` → Casual, `Notion` → Smart, `Notepad` → Standard); fully editable.
 - **Reliable cursor pasting** — pastes cleanly into your active app, with automatic clipboard fallback if a window can't accept automated typing (such as Administrator apps).
@@ -75,11 +75,11 @@ Standalone installers — **no Python installation required.**
 ## Privacy & Security by Default
 
 - **Memory-only audio** — microphone buffers live strictly in RAM, are zeroed on stop/cancel, and are **never saved to disk**.
-- **OS-native credential storage** — API keys live only in **Windows Credential Manager** (never in SQLite, configs, logs, or frontend storage).
-- **Local-first storage** — your last 10 final transcripts stay in local SQLite on your device; optional full **History** (`Basic` / `Advanced`) is **disabled by default**.
+- **OS-native credential storage** — API keys stay safely in **Windows Credential Manager** (never in local history, configs, or logs).
+- **Local-first storage** — your last 10 final transcripts stay locally on your device; optional full **History** is **disabled by default**.
 - **No silent cloud fallback** — explicit-only provider fallback; raw transcript preserved if enhancement fails.
 - **No mandatory accounts, no telemetry** — analytics are **disabled by default** (opt-in only).
-- **No local HTTP server for IPC** — Rust and Python communicate strictly over `stdin`/`stdout` NDJSON (`stderr` logs only).
+- **No background web server** — runs strictly as a local desktop app with no open ports.
 
 ---
 
@@ -97,12 +97,12 @@ Standalone installers — **no Python installation required.**
 ```mermaid
 flowchart LR
     WEB["Marketing Site (apps/web · Vercel)"]
-    UI["Desktop UI & Floating Widget (React 19 + TS + Tailwind v4)"] <-->|Tauri commands & events| RS["Rust Shell (Tauri 2)"]
-    RS <-->|NDJSON over stdin/stdout| PY["Bundled Python Sidecar"]
-    RS --> OS["Global Shortcuts · Tray · Credential Manager · Active App · Text Insertion · SQLite · TinyASR (Local)"]
+    UI["Desktop App & Floating Pill"] <--> RS["Native Shell"]
+    RS <--> PY["Bundled Voice Engine"]
+    RS --> OS["Shortcuts · Tray · Credential Manager · Active App · Text Insertion · Local Storage · TinyASR (Local)"]
     PY --> AUD["In-Memory Audio Capture"]
     PY --> STT["Transcription (Groq · OpenAI · whisper.cpp)"]
-    PY --> LLM["AI Enhancement (Groq · OpenAI · Gemini · Anthropic · Ollama · Compatible)"]
+    PY --> LLM["AI Writing (Groq · OpenAI · Gemini · Anthropic · Ollama · Compatible)"]
 ```
 
 ```text

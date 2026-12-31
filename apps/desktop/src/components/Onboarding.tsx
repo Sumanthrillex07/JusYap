@@ -30,7 +30,7 @@ const STEPS: ReadonlyArray<{ title: string; subtitle: string; body: string }> = 
   {
     title: "Transcription provider",
     subtitle: "Cloud by default — local whenever you want.",
-    body: "JusYap defaults to fast cloud transcription (Groq Whisper / OpenAI Whisper with your BYOK key). Switch to TinyASR or whisper.cpp anytime for offline on-device privacy — no API key required.",
+    body: "JusYap defaults to fast cloud transcription (Groq Whisper / OpenAI Whisper with your own API key). Switch to TinyASR or whisper.cpp anytime for offline on-device privacy — no API key required.",
   },
   {
     title: "Model or cloud setup",
@@ -38,7 +38,7 @@ const STEPS: ReadonlyArray<{ title: string; subtitle: string; body: string }> = 
     body: "Open Settings → Transcription to inspect your hardware RAM recommendation (e.g., Small int8) and download models only when ready.",
   },
   {
-    title: "AI enhancement (BYOK)",
+    title: "AI enhancement (your API key)",
     subtitle: "Six pluggable providers in one place.",
     body: "Use Groq, OpenAI, Google Gemini, Anthropic Claude, local Ollama, or any OpenAI-compatible endpoint. API keys live strictly in OS secure storage.",
   },
