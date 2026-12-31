@@ -57,21 +57,18 @@ Standalone installers — **no Python installation required.**
 ## Highlights
 
 - **Light, Dark & System themes** — clean, minimal interface built to stay out of your way.
-- **Borderless floating dictation pill** — always-on-top widget with live microphone waveform, multi-monitor positioning, non-focus-stealing controls, and auto-expanding streaming captions.
-- **High-accuracy, low-latency speech pipeline:**
-  - Exact anti-aliased **3:1 decimation (`48 kHz → 16 kHz`)** for crisp speech on Windows WASAPI mics
-  - DC-offset removal and gentle **quiet-mic normalization** without clipping or boosting silence
-  - Non-blocking audio level emission so stdout backpressure can never drop mic frames
-  - Pooled keep-alive HTTP connections (eliminates repeated TLS handshakes)
-  - Dead-air **Whisper hallucination filter** & repetition-loop suppression
-  - Defaults to **Groq Whisper** (`whisper-large-v3` for multilingual/auto-detect, `whisper-large-v3-turbo` for English) with `temperature=0`, UTF-8 support (Hindi, Telugu, English, emojis, code-switching), and proper `/audio/translations` model routing (`whisper-1` / `whisper-large-v3`).
-- **6 AI enhancement providers (BYOK)** — **Groq** (`openai/gpt-oss-20b` default w/ dynamic model discovery) → **OpenAI** → **Google Gemini** → **Anthropic Claude** → **Ollama (Local)** → **OpenAI-Compatible**, running at `temperature=0.0` with XML/preamble/quote cleanup and a runaway-rewrite guard.
-- **5 writing modes** — `Standard`, `Smart`, `Professional`, `Developer` *(preserves code identifiers, paths, flags, and APIs)*, and `Casual`.
-- **Context-aware app mapping** — detects your foreground app and browser window title (`WhatsApp` → Casual, `Gmail` → Professional, `VS Code` → Developer, `Slack` → Casual, `Notion` → Smart, `Notepad` → Standard); fully editable.
-- **Resilient cursor pasting** — per-operation saved target `HWND` restoration (`SW_RESTORE` + `BringWindowToTop` + `SetForegroundWindow`), UIPI elevation detection, modifier-release waiting with `Alt`/`Win` mask, scan-code `Ctrl+V` synthesis, `1.5s–2.2s` sequence-guarded clipboard restore, and honest `Copied · press Ctrl+V` / `Copied (Admin app) · Ctrl+V` fallback feedback.
-- **Recent Transcripts (Last 10) + System Tray** — last 10 final transcripts persisted locally in SQLite across restarts (saved *before* insertion so nothing is ever lost), accessible from the **Recent** tab (**Copy / Paste / Delete / Paste Latest / Clear All**), the tray **Recent Transcripts** submenu, and **`Ctrl+Alt+V`**.
-- **Personal Dictionary** — teach JusYap your names, products, acronyms, and technical terms (`lang graph → LangGraph`, `pg vector → pgvector`). Stored locally in SQLite with preset & custom categories, search, enable/disable toggles, and JSON import/export. Integrates across the pipeline: budgeted pre-STT vocabulary hints (`groq_whisper`, `openai_whisper`, `faster_whisper`), boundary-safe deterministic single-pass replacement (works even when AI enhancement is off, skipping case-only single-word edits in `Developer` mode), relevance-filtered AI enhancement context (capped at 15 entries), and a gentle post-enhancement safety check.
-- **Voice-Powered Text Transformation (`Ctrl+Alt+T`)** — select text in any Windows app, press `Ctrl+Alt+T`, speak (or type) an open-ended instruction (*"make this polite"*, *"convert to bullet points"*, *"write as a git commit message"*), review the result with a compact **`Result` / `Original`** toggle inside a dedicated floating window, and click **Replace**, **Copy**, **Try again**, or **Cancel**. Uses `GetClipboardSequenceNumber()` to detect empty selections safely without reading stale clipboard data, restores previous text clipboards *(note: non-text items like images/files may be replaced when simulating `Ctrl+C`)*, integrates relevant Personal Dictionary entries, and **never persists** selected text, instructions, or transformed results.
+- **Borderless floating pill** — always-on-top dictation widget with a real microphone waveform, multi-monitor support, non-focus-stealing controls, and live streaming captions.
+- **Local or cloud transcription:**
+  - **TinyASR (Local)** — lightweight, live-streaming speech-to-text by Telegram with no API key required (~30–37 MB on-demand packs for English, Hindi, Telugu & more)
+  - **`whisper.cpp` (Local)** — optional offline Whisper models downloaded only with your consent
+  - **Groq Whisper & OpenAI (Cloud BYOK)** — ultra-fast cloud accuracy with multilingual & code-switching support
+- **6 AI writing providers (BYOK)** — **Groq**, **OpenAI**, **Google Gemini**, **Anthropic Claude**, **Ollama (Local)**, and **OpenAI-Compatible**.
+- **5 writing modes** — `Standard`, `Smart`, `Professional`, `Developer`, and `Casual`.
+- **Context-aware app mapping** — automatically picks the right tone per app (`WhatsApp` → Casual, `Gmail` → Professional, `VS Code` → Developer, `Slack` → Casual, `Notion` → Smart, `Notepad` → Standard); fully editable.
+- **Reliable cursor pasting** — pastes cleanly into your active app, with automatic clipboard fallback if a window can't accept automated typing (such as Administrator apps).
+- **Recent Transcripts (Last 10)** — kept locally across restarts and accessible from the **Recent** tab, the system tray, or **`Ctrl+Alt+V`**.
+- **Personal Dictionary** — teach JusYap your names, brands, acronyms, and technical terms (`lang graph → LangGraph`, `pg vector → pgvector`) with categories, search, toggles, and JSON import/export.
+- **Voice-Powered Text Transformation (`Ctrl+Alt+T`)** — select text in any app, speak an instruction (*"make this polite"*, *"convert to bullet points"*, *"write as a git commit message"*), review the result (`Result` / `Original`), and click **Replace**, **Copy**, **Try again**, or **Cancel**. Nothing transformed is saved to history.
 
 ---
 
@@ -88,10 +85,10 @@ Standalone installers — **no Python installation required.**
 
 ## Tips for Best Accuracy & Speed
 
-- **Set Spoken Language** explicitly (e.g. `en`) instead of `auto` when speaking one language — switches Groq to faster `whisper-large-v3-turbo` and avoids language drift on short clips.
+- **Set Spoken Language** explicitly (e.g. `en`) instead of `auto` when speaking one language for faster transcription and better accuracy on short clips.
 - **Pick `Standard` or `Developer`** when you want minimal rewriting and exact terms preserved; turn enhancement off when raw speed matters most.
-- **Avoid `Alt` conflicts** on classic menu-bar apps by switching the dictation shortcut to `Ctrl+Shift+D`.
-- **Elevated (Administrator) apps:** Windows UIPI blocks `SendInput` from standard apps into Admin windows — JusYap detects this automatically, keeps the transcript in your clipboard, and displays `Copied (Admin app) · Ctrl+V`.
+- **Avoid shortcut conflicts** on classic menu-bar apps by switching the dictation shortcut to `Ctrl+Shift+D`.
+- **Administrator apps:** Windows blocks automated typing into elevated windows from standard apps — JusYap detects this automatically, keeps your text on the clipboard, and shows `Copied (Admin app) · Ctrl+V`.
 
 ---
 
@@ -103,8 +100,8 @@ flowchart LR
     UI["Desktop UI & Floating Widget (React 19 + TS + Tailwind v4)"] <-->|Tauri commands & events| RS["Rust Shell (Tauri 2)"]
     RS <-->|NDJSON over stdin/stdout| PY["Bundled Python Sidecar"]
     RS --> OS["Global Shortcuts · Tray · Credential Manager · Active App · Text Insertion · SQLite · TinyASR (Local)"]
-    PY --> AUD["In-Memory Audio (WASAPI / CoreAudio · Anti-Aliased 48k→16k)"]
-    PY --> STT["Transcription (Groq Whisper · OpenAI · Faster-Whisper · whisper.cpp)"]
+    PY --> AUD["In-Memory Audio Capture"]
+    PY --> STT["Transcription (Groq · OpenAI · whisper.cpp)"]
     PY --> LLM["AI Enhancement (Groq · OpenAI · Gemini · Anthropic · Ollama · Compatible)"]
 ```
 
