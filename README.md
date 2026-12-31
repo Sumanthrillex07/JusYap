@@ -96,9 +96,9 @@ Standalone installers — **no Python installation required.**
 
 ```mermaid
 flowchart LR
-    A["Press shortcut & speak"] --> B["Transcribe\n(Local: TinyASR / whisper.cpp\nor Cloud: Groq / OpenAI)"]
-    B --> C["Personal Dictionary\n& optional AI Writing"]
-    C --> D["Clean text appears\nat your cursor"]
+    A["Press shortcut & speak"] --> B["Transcribe (Local or Cloud)"]
+    B --> C["Dictionary & AI Writing"]
+    C --> D["Clean text at your cursor"]
 ```
 
 Or select existing text and press **`Ctrl+Alt+T`** to rewrite it with your voice — review first, then click **Replace**.
