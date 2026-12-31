@@ -174,21 +174,6 @@ See [Development Guide](docs/DEVELOPMENT.md) and [Build & Release](docs/BUILD_AN
 
 ---
 
-## Release Status
-
-- [x] **Phase 0:** Monorepo, Apache 2.0 `LICENSE`, IPC `v1.0.0` schemas, design tokens, CI
-- [x] **Phase 1:** Rust stdio IPC supervisor, PyInstaller sidecar, system tray, Settings shell
-- [x] **Phase 2:** Global shortcuts (`toggle`/`hold`), real in-memory capture, `faster-whisper`, clipboard-paste insertion
-- [x] **Phase 3:** Cloud Whisper (`groq_whisper`, `openai_whisper`), `whisper_cpp`, spoken/output languages, consent-gated model manager
-- [x] **Phase 4:** 6 AI enhancement providers, meaning-preservation prompts, OS keychain BYOK, explicit-only fallback
-- [x] **Phase 5:** Signature floating widget (`widget.html`), 10 states, real RMS waveform, multi-monitor, zero DWM ghost border
-- [x] **Phase 6:** Native `ApplicationContextProvider`, browser title matching, editable app-to-mode mappings, hardened Win32 cursor insertion
-- [x] **Phase 7:** 12-section Settings UI (incl. **Recent** & **Dictionary**), 10-screen Onboarding, SQLite recent-10 + optional History
-- [x] **Phase 8:** Public **`v1.0.0`** release — Windows x64 `.exe`/`.msi` with **TinyASR local live-streaming STT** (direct pure-Rust, zero temp files, on-demand ~30–37 MB packs, Apache-2.0, exact-first mic selection, Indic boundary-safe dictionary, clean temp-file cleanup), **Option A clean provider list** (hides unavailable `Faster-Whisper`), **persistent SQLite settings across restarts** (all non-secret preferences incl. selected mic name; API keys stay strictly in OS Credential Manager), **synced IPC Draft 2020-12 schemas**, **on-demand `whisper.cpp` offline models**, **privacy-safe local `jusyap.log` + Open Logs Folder**, **fast idempotent close/quit + full Windows process-tree shutdown**, **signed in-app auto-updater**, unified `jusyap.` branding matching [jusyap.vercel.app](https://jusyap.vercel.app), single-instance focus, live engine state sync, SQLite WAL + resilient Recent Transcripts, Personal Dictionary, and Voice-Powered Text Transformation (`Ctrl+Alt+T`)
-- [ ] **Future:** macOS and Linux support
-
----
-
 ## Contributing & License
 
 Contributions, bug reports, and ideas are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
