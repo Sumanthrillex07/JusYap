@@ -92,36 +92,31 @@ Standalone installers — **no Python installation required.**
 
 ---
 
-## Architecture
+## How It Works
 
 ```mermaid
 flowchart LR
-    WEB["Marketing Site (apps/web · Vercel)"]
-    UI["Desktop App & Floating Pill"] <--> RS["Native Shell"]
-    RS <--> PY["Bundled Voice Engine"]
-    RS --> OS["Shortcuts · Tray · Credential Manager · Active App · Text Insertion · Local Storage · TinyASR (Local)"]
-    PY --> AUD["In-Memory Audio Capture"]
-    PY --> STT["Transcription (Groq · OpenAI · whisper.cpp)"]
-    PY --> LLM["AI Writing (Groq · OpenAI · Gemini · Anthropic · Ollama · Compatible)"]
+    A["Press shortcut & speak"] --> B["Transcribe\n(Local: TinyASR / whisper.cpp\nor Cloud: Groq / OpenAI)"]
+    B --> C["Personal Dictionary\n& optional AI Writing"]
+    C --> D["Clean text appears\nat your cursor"]
 ```
 
-```text
-JusYap/
-├── apps/
-│   ├── desktop/                  # Tauri 2 + React 19 + TypeScript + Tailwind v4 (see apps/desktop/README.md)
-│   │   ├── src/                  # 11-section Settings UI, Onboarding, Floating Widget, tests
-│   │   └── src-tauri/            # Rust IPC supervisor, shortcuts, tray, context, insertion, SQLite, keyring
-│   └── web/                      # Editorial marketing website deployed to jusyap.vercel.app (see apps/web/README.md)
-├── services/
-│   └── ai-engine/                # Python audio, STT, LLM enhancement, stdio NDJSON server (see services/ai-engine/README.md)
-├── shared/                       # JSON Schema Draft 2020-12 IPC specs, TS contracts, design tokens
-├── scripts/                      # Sidecar builders (PowerShell & bash), schema validator, env check
-└── .github/workflows/            # CI & Release Build workflows
-```
+Or select existing text and press **`Ctrl+Alt+T`** to rewrite it with your voice — review first, then click **Replace**.
 
 ---
 
 ## Build from Source
+
+### Project Layout
+
+```text
+JusYap/
+├── apps/desktop/       # Desktop app & floating pill
+├── apps/web/           # Website (jusyap.vercel.app)
+├── services/ai-engine/ # Audio, transcription & AI writing engine
+├── shared/             # Shared types & schemas
+└── scripts/            # Build & validation scripts
+```
 
 ### Prerequisites
 - **Node.js 20+** & `npm`
@@ -129,23 +124,23 @@ JusYap/
 - **Rust (`rustup`)** — Windows: VS C++ Build Tools + Windows SDK
 
 ```bash
-# 1. Validate IPC schemas & run Python tests (incl. real stdio subprocess E2E)
+# 1. Validate schemas & run Python tests
 python scripts/validate_schemas.py
 cd services/ai-engine && python -m pytest && cd ../..
 
-# 2. Install desktop frontend dependencies, test, and build
+# 2. Install desktop dependencies, test, and build
 cd apps/desktop && npm ci && npm test -- --run && npm run build && cd ../..
 
-# 3. Build marketing site
+# 3. Build website
 cd apps/web && npm ci && npm run build && cd ../..
 
-# 4. Run native Rust tests (incl. SQLite persistence & sidecar resolution)
+# 4. Run Rust tests
 cd apps/desktop/src-tauri && cargo test && cd ../../..
 
 # 5. Run live desktop app in dev mode
 cd apps/desktop && npm run tauri dev
 
-# 6. Build standalone sidecar + installers (Windows x64)
+# 6. Build standalone engine & Windows installers
 pwsh scripts/build_sidecar.ps1
 cd apps/desktop && npm run tauri build -- --config src-tauri/tauri.bundle.conf.json
 ```
