@@ -62,6 +62,7 @@ models/
 
 # Private personal documentation (never tracked by git)
 private-docs/
+private-docs.zip
 docs/
 
 # OS / Editor
